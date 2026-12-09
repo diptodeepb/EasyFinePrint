@@ -9,7 +9,7 @@
  */
 
 import { api } from "./api.js";
-import { isSafeIdentifier } from "./safeUrl.js";
+import { getSafeHref, isSafeIdentifier } from "./safeUrl.js";
 
 const CACHE_KEY = "efp_policies_session_cache_v1";
 const COOLDOWN_KEY = "efp_policies_refresh_cooldown_until";
@@ -55,7 +55,10 @@ function isValidPolicyCacheArray(arr) {
       typeof item === "object" &&
       !Array.isArray(item) &&
       typeof item.id === "string" &&
-      isSafeIdentifier(item.id),
+      isSafeIdentifier(item.id) &&
+      (!item.url || Boolean(getSafeHref(item.url))) &&
+      (!item.canonical_url || Boolean(getSafeHref(item.canonical_url))) &&
+      (!item.latest_snapshot_id || isSafeIdentifier(item.latest_snapshot_id)),
   );
 }
 
@@ -96,7 +99,7 @@ export function getCachedPolicies() {
  * @param {Array} data
  */
 export function setCachedPolicies(data) {
-  if (!Array.isArray(data)) return;
+  if (!isValidPolicyCacheArray(data)) return;
   const entry = {
     data,
     timestamp: Date.now(),
@@ -122,6 +125,14 @@ export function invalidatePoliciesCache() {
   if (memoryCache) {
     memoryCache.timestamp = 0;
   }
+  safeRemoveSessionItem(CACHE_KEY);
+}
+
+/**
+ * Fully clear both in-memory cache and sessionStorage.
+ */
+export function clearPoliciesCache() {
+  memoryCache = null;
   safeRemoveSessionItem(CACHE_KEY);
 }
 

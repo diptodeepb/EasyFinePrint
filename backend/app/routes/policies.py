@@ -2,14 +2,16 @@
 from __future__ import annotations
 import logging
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from app.schemas.policy import (
     PolicyAnalyzeRequest,
     PolicySelfAnalyzeRequest,
     PolicyResponse,
     AnalysisResponse,
+    DiffReportResponse,
     SnapshotResponse,
+    SnapshotSummaryResponse,
     CheckResponse,
     CheckEventResponse,
     FindingSchema,
@@ -27,6 +29,7 @@ from app.services.normalizer import (
     normalize_policy_text,
     compute_content_hash,
     canonicalize_url,
+    fold_whitespace,
 )
 from app.services.diff_engine import compute_policy_diff
 from app.services.gemma import analyze_policy_risk, explain_policy_changes, is_ai_configured
@@ -34,7 +37,7 @@ from app.services.url_guard import validate_url, URLValidationError
 from app.legal import get_self_policy, SELF_POLICIES
 from app.db.repositories import repo
 from app.security.auth import require_admin_access
-from app.security.audit_logger import log_security_event
+from app.security.audit_logger import log_security_event, redact_sensitive_text
 from app.security.sanitizers import sanitize_error_message
 
 logger = logging.getLogger("easyfineprint.policies")
@@ -79,26 +82,187 @@ def derive_title_from_url(url: str) -> str:
         return "Policy Agreement"
 
 
+_VALID_CHANGE_TYPES = {"addition", "removal", "modification"}
+_VALID_SEVERITIES = {"low", "medium", "high", "uncertain"}
+_VALID_VALIDATION_STATUSES = {"passed", "partial", "failed", "skipped"}
+_VALID_SOURCE_VERSIONS = {"old", "new"}
+
+
+def _sanitize_diff_change(raw_c: dict, fallback_idx: int) -> DiffChangeSchema:
+    raw_type = raw_c.get("change_type")
+    change_type = raw_type if raw_type in _VALID_CHANGE_TYPES else "modification"
+    raw_sig = raw_c.get("significance")
+    significance = raw_sig if raw_sig in _VALID_SEVERITIES else "uncertain"
+    raw_src = raw_c.get("source_version")
+    source_version = raw_src if raw_src in _VALID_SOURCE_VERSIONS else None
+    return DiffChangeSchema(
+        change_id=str(raw_c.get("change_id") or f"diff_{fallback_idx}"),
+        change_type=change_type,
+        old_text=raw_c.get("old_text"),
+        new_text=raw_c.get("new_text"),
+        explanation=raw_c.get("explanation"),
+        possible_implication=raw_c.get("possible_implication"),
+        exact_excerpt=raw_c.get("exact_excerpt"),
+        source_version=source_version,
+        uncertainty=raw_c.get("uncertainty"),
+        significance=significance,
+    )
+
+
 def _format_analysis_response(analysis_doc: dict) -> AnalysisResponse:
-    findings = [FindingSchema(**f) for f in analysis_doc.get("findings", [])]
-    changes = [DiffChangeSchema(**c) for c in analysis_doc.get("changes", [])]
+    findings = [FindingSchema(**f) for f in (analysis_doc.get("findings") or [])]
+    changes = [
+        _sanitize_diff_change(c, idx)
+        for idx, c in enumerate(analysis_doc.get("changes") or [], start=1)
+    ]
+    raw_val = analysis_doc.get("validation_status")
+    val_status = raw_val if raw_val in _VALID_VALIDATION_STATUSES else "skipped"
     return AnalysisResponse(
         id=analysis_doc["id"],
         policy_id=analysis_doc["policy_id"],
-        analysis_type=analysis_doc["analysis_type"],
+        analysis_type=analysis_doc.get("analysis_type") if analysis_doc.get("analysis_type") in ("initial", "change") else "initial",
         old_snapshot_id=analysis_doc.get("old_snapshot_id"),
-        new_snapshot_id=analysis_doc["new_snapshot_id"],
-        summary=analysis_doc["summary"],
+        new_snapshot_id=analysis_doc.get("new_snapshot_id") or "",
+        summary=analysis_doc.get("summary") or "",
         risk_score=analysis_doc.get("risk_score"),
         risk_level=analysis_doc.get("risk_level"),
         findings=findings,
         changes=changes,
-        model_id=analysis_doc["model_id"],
-        created_at=analysis_doc["created_at"],
-        validation_status=analysis_doc["validation_status"],
-        provenance=analysis_doc.get("provenance", "live"),
-        warnings=analysis_doc.get("warnings", []),
+        model_id=analysis_doc.get("model_id") or "unknown",
+        created_at=analysis_doc.get("created_at") or datetime.now(timezone.utc),
+        validation_status=val_status,
+        provenance=analysis_doc.get("provenance") or "live",
+        warnings=analysis_doc.get("warnings") or [],
     )
+
+
+def _deduplicate_snapshots_chronological(
+    snaps_asc: List[dict],
+    latest_id: Optional[str] = None,
+) -> tuple[List[dict], dict[str, str], Optional[str], dict[str, dict]]:
+    """
+    Collapse duplicate or whitespace-only redundant historical snapshots into canonical versions.
+    Returns (unique_snaps_asc, alias_to_canonical_id, effective_latest_id, snap_by_id).
+    """
+    unique_snaps: List[dict] = []
+    alias_map: dict[str, str] = {}
+    seen_ws_sigs: dict[str, dict] = {}
+    snap_by_id: dict[str, dict] = {}
+    effective_latest_id = latest_id
+
+    for snap in snaps_asc:
+        sid = snap["id"]
+        snap_by_id[sid] = snap
+        ws_sig = fold_whitespace(snap.get("extracted_text") or "")
+        if ws_sig and ws_sig in seen_ws_sigs:
+            canonical_snap = seen_ws_sigs[ws_sig]
+            alias_map[sid] = canonical_snap["id"]
+            if sid == latest_id:
+                effective_latest_id = canonical_snap["id"]
+        else:
+            if ws_sig:
+                seen_ws_sigs[ws_sig] = snap
+            alias_map[sid] = sid
+            unique_snaps.append(snap)
+            if sid == latest_id:
+                effective_latest_id = sid
+
+    if effective_latest_id is None and unique_snaps:
+        effective_latest_id = unique_snaps[-1]["id"]
+
+    return unique_snaps, alias_map, effective_latest_id, snap_by_id
+
+
+def _build_clean_diff_reports(
+    change_analyses: List[dict],
+    snaps_asc: Optional[List[dict]] = None,
+    latest_id: Optional[str] = None,
+) -> List[DiffReportResponse]:
+    """
+    Build chronological Diff Change Reports (#1, #2, ...) while filtering out
+    whitespace-only changes, duplicate transitions, and oscillating rollbacks to already-stored snapshots,
+    and expanding coarse single-block legacy diffs when both snapshots exist.
+    """
+    snaps_list = snaps_asc or []
+    unique_snaps, alias_map, _, snap_by_id = _deduplicate_snapshots_chronological(snaps_list, latest_id)
+    version_order = {s["id"]: idx for idx, s in enumerate(unique_snaps)}
+
+    seen_pairs: set[tuple[Optional[str], Optional[str]]] = set()
+
+    reports: List[DiffReportResponse] = []
+    for ana in change_analyses:
+        raw_old_id = ana.get("old_snapshot_id")
+        raw_new_id = ana.get("new_snapshot_id")
+        canon_old = alias_map.get(raw_old_id, raw_old_id) if raw_old_id else None
+        canon_new = alias_map.get(raw_new_id, raw_new_id) if raw_new_id else None
+
+        # Skip self-transitions (e.g., whitespace-only or duplicate snapshot alias)
+        if canon_old and canon_new and canon_old == canon_new:
+            continue
+
+        # Skip backward/oscillating transitions to an earlier canonical snapshot (e.g., v2 -> v1)
+        if canon_old in version_order and canon_new in version_order:
+            if version_order[canon_new] <= version_order[canon_old]:
+                continue
+
+        old_snap = snap_by_id.get(canon_old) if canon_old else None
+        new_snap = snap_by_id.get(canon_new) if canon_new else None
+
+        stored_changes = [
+            _sanitize_diff_change(c, c_idx)
+            for c_idx, c in enumerate(ana.get("changes") or [], start=1)
+        ]
+
+        if old_snap and new_snap:
+            old_text = old_snap.get("extracted_text") or ""
+            new_text = new_snap.get("extracted_text") or ""
+            if fold_whitespace(old_text) == fold_whitespace(new_text):
+                continue
+            computed = compute_policy_diff(old_text, new_text)
+            if not computed.get("has_changes"):
+                continue
+            # Expand coarse legacy single-block diff into its true separate diffs
+            if len(stored_changes) <= 1 and computed["summary"]["total_changes"] > len(stored_changes):
+                changes = [
+                    _sanitize_diff_change(c, c_idx)
+                    for c_idx, c in enumerate(computed["changes"], start=1)
+                ]
+            else:
+                changes = stored_changes
+        else:
+            changes = stored_changes
+
+        pair = (canon_old, canon_new)
+        if pair in seen_pairs:
+            continue
+        seen_pairs.add(pair)
+
+        additions = sum(1 for c in changes if c.change_type == "addition")
+        removals = sum(1 for c in changes if c.change_type == "removal")
+        modifications = sum(1 for c in changes if c.change_type == "modification")
+        raw_val = ana.get("validation_status")
+        val_status = raw_val if raw_val in _VALID_VALIDATION_STATUSES else "skipped"
+
+        reports.append(
+            DiffReportResponse(
+                id=ana["id"],
+                report_number=len(reports) + 1,
+                policy_id=ana["policy_id"],
+                old_snapshot_id=canon_old,
+                new_snapshot_id=canon_new,
+                summary=ana.get("summary") or "",
+                changes=changes,
+                total_changes=len(changes),
+                additions=additions,
+                removals=removals,
+                modifications=modifications,
+                model_id=ana.get("model_id") or "unknown",
+                created_at=ana.get("created_at") or datetime.now(timezone.utc),
+                validation_status=val_status,
+                provenance=ana.get("provenance") or "live",
+            )
+        )
+    return reports
 
 
 def _snapshot_matches_normalized(
@@ -106,13 +270,39 @@ def _snapshot_matches_normalized(
     normalized_text: str,
     content_hash: str,
 ) -> bool:
-    """Compare a stored snapshot against normalized text, re-normalizing legacy text if needed."""
+    """Compare a stored snapshot against normalized text, ignoring whitespace and invisible char variations."""
     if not snapshot:
         return False
     stored_text = snapshot.get("extracted_text") or ""
     if snapshot.get("content_hash") == content_hash or stored_text == normalized_text:
         return True
-    return bool(stored_text) and normalize_policy_text(stored_text) == normalized_text
+    if not stored_text:
+        return False
+    return (
+        normalize_policy_text(stored_text) == normalized_text
+        or fold_whitespace(stored_text) == fold_whitespace(normalized_text)
+    )
+
+
+async def _get_clean_policy_reports(policy_id: str, latest_id: Optional[str] = None) -> tuple[List[DiffReportResponse], Optional[str]]:
+    snaps_asc = await repo.list_snapshots_for_policy(policy_id, ascending=True)
+    change_analyses = await repo.list_change_analyses_for_policy(policy_id)
+    _, _, effective_latest_id, _ = _deduplicate_snapshots_chronological(snaps_asc, latest_id)
+    reports = _build_clean_diff_reports(change_analyses, snaps_asc, latest_id)
+    return reports, effective_latest_id
+
+
+async def _find_matching_policy_snapshot(
+    policy_id: str,
+    normalized_text: str,
+    content_hash: str,
+) -> Optional[Dict[str, Any]]:
+    """Return an existing historical snapshot for this policy if text matches (ignoring whitespace)."""
+    snaps = await repo.list_snapshots_for_policy(policy_id, ascending=True)
+    for snap in snaps:
+        if _snapshot_matches_normalized(snap, normalized_text, content_hash):
+            return snap
+    return None
 
 
 async def _process_policy_ingestion(
@@ -174,6 +364,7 @@ async def _process_policy_ingestion(
                 "latest_snapshot_id": latest_snap["id"],
                 "title": effective_title,
             })
+            diff_reports, effective_latest_id = await _get_clean_policy_reports(policy["id"], latest_snap["id"])
             return PolicyResponse(
                 id=policy["id"],
                 url=policy["url"],
@@ -182,8 +373,9 @@ async def _process_policy_ingestion(
                 status=policy["status"],
                 created_at=policy["created_at"],
                 last_checked_at=datetime.now(timezone.utc),
-                latest_snapshot_id=latest_snap["id"],
+                latest_snapshot_id=effective_latest_id or latest_snap["id"],
                 latest_analysis=_format_analysis_response(latest_analysis),
+                diff_reports=diff_reports,
                 reanalysis_status="skipped_unchanged",
                 provenance=latest_analysis.get("provenance", "live"),
                 warnings=latest_analysis.get("warnings", []),
@@ -242,21 +434,19 @@ async def _process_policy_ingestion(
     else:
         is_new_policy = False
 
-    # Create new snapshot
-    new_snapshot = await repo.create_snapshot(
-        policy_id=policy["id"],
-        content_hash=content_hash,
-        extracted_text=normalized_text,
-        extractor=extractor,
-        extraction_status="success" if extractor != "user_pasted" else "user_pasted",
-        source_status_code=status_code,
-        title=title,
-        provenance=provenance,
-        warnings=warnings_list,
-    )
-
     if is_new_policy or not latest_snap:
-        # Initial risk analysis
+        # Initial baseline snapshot + risk analysis
+        new_snapshot = await repo.create_snapshot(
+            policy_id=policy["id"],
+            content_hash=content_hash,
+            extracted_text=normalized_text,
+            extractor=extractor,
+            extraction_status="success" if extractor != "user_pasted" else "user_pasted",
+            source_status_code=status_code,
+            title=title,
+            provenance=provenance,
+            warnings=warnings_list,
+        )
         ai_res = await analyze_policy_risk(normalized_text)
         analysis_doc = await repo.create_analysis(
             policy_id=policy["id"],
@@ -279,8 +469,55 @@ async def _process_policy_ingestion(
             new_snapshot_id=new_snapshot["id"],
         )
     else:
-        # Changed version analysis: explain deterministic diff and score new clauses
+        # Compute deterministic diff first; also avoid creating duplicate snapshots if matching any historical version
         diff_res = compute_policy_diff(latest_snap["extracted_text"], normalized_text)
+        matched_historical = await _find_matching_policy_snapshot(policy["id"], normalized_text, content_hash)
+        if not diff_res.get("has_changes") or matched_historical is not None:
+            matched_id = (matched_historical or latest_snap)["id"]
+            latest_analysis = await repo.get_latest_analysis_for_policy(policy["id"])
+            effective_title = title or policy.get("title") or "Policy Agreement"
+            await repo.record_check_event(
+                policy_id=policy["id"],
+                status="unchanged",
+                message="No new textual changes detected compared to stored snapshots.",
+                old_snapshot_id=latest_snap["id"],
+                new_snapshot_id=matched_id,
+            )
+            await repo.update_policy(policy["id"], {
+                "last_checked_at": datetime.now(timezone.utc),
+                "latest_snapshot_id": latest_snap["id"],
+                "title": effective_title,
+            })
+            diff_reports, effective_latest_id = await _get_clean_policy_reports(policy["id"], latest_snap["id"])
+            return PolicyResponse(
+                id=policy["id"],
+                url=policy["url"],
+                canonical_url=policy["canonical_url"],
+                title=effective_title,
+                status=policy["status"],
+                created_at=policy["created_at"],
+                last_checked_at=datetime.now(timezone.utc),
+                latest_snapshot_id=effective_latest_id or latest_snap["id"],
+                latest_analysis=_format_analysis_response(latest_analysis) if latest_analysis else None,
+                diff_reports=diff_reports,
+                reanalysis_status="skipped_unchanged",
+                provenance=provenance,
+                warnings=warnings_list,
+            )
+
+        # Diff detected: verify older snapshot is permanently stored, then create new snapshot
+        await repo.ensure_snapshot_persisted(latest_snap)
+        new_snapshot = await repo.create_snapshot(
+            policy_id=policy["id"],
+            content_hash=content_hash,
+            extracted_text=normalized_text,
+            extractor=extractor,
+            extraction_status="success" if extractor != "user_pasted" else "user_pasted",
+            source_status_code=status_code,
+            title=title,
+            provenance=provenance,
+            warnings=warnings_list,
+        )
         ai_res = await explain_policy_changes(
             diff_data=diff_res,
             old_text=latest_snap["extracted_text"],
@@ -317,6 +554,7 @@ async def _process_policy_ingestion(
         "provenance": provenance,
     })
 
+    diff_reports, effective_latest_id = await _get_clean_policy_reports(policy["id"], new_snapshot["id"])
     return PolicyResponse(
         id=policy["id"],
         url=policy["url"],
@@ -325,8 +563,9 @@ async def _process_policy_ingestion(
         status=policy["status"],
         created_at=policy["created_at"],
         last_checked_at=datetime.now(timezone.utc),
-        latest_snapshot_id=new_snapshot["id"],
+        latest_snapshot_id=effective_latest_id or new_snapshot["id"],
         latest_analysis=_format_analysis_response(analysis_doc),
+        diff_reports=diff_reports,
         provenance=provenance,
         warnings=warnings_list,
     )
@@ -545,6 +784,8 @@ async def analyze_self_policy(req: Optional[PolicySelfAnalyzeRequest] = None):
         title=self_doc["title"],
         extracted_text=self_doc["text"],
         status_code=200,
+        extractor="self",
+        provenance="self",
     )
 
 
@@ -619,6 +860,7 @@ async def get_policy(
 
     latest_analysis = await repo.get_latest_analysis_for_policy(policy_id)
     latest_snap = await repo.get_snapshot_by_id(policy.get("latest_snapshot_id")) if policy.get("latest_snapshot_id") else None
+    diff_reports, effective_latest_id = await _get_clean_policy_reports(policy_id, policy.get("latest_snapshot_id"))
     provenance = (
         policy.get("provenance")
         or (latest_analysis.get("provenance") if latest_analysis else None)
@@ -633,8 +875,9 @@ async def get_policy(
         status=policy["status"],
         created_at=policy["created_at"],
         last_checked_at=policy.get("last_checked_at"),
-        latest_snapshot_id=policy.get("latest_snapshot_id"),
+        latest_snapshot_id=effective_latest_id or policy.get("latest_snapshot_id"),
         latest_analysis=_format_analysis_response(latest_analysis) if latest_analysis else None,
+        diff_reports=diff_reports,
         provenance=provenance,
         warnings=latest_analysis.get("warnings", []) if latest_analysis else [],
     )
@@ -717,7 +960,7 @@ async def check_policy_for_updates(
                     old_snapshot_id=latest_snap["id"],
                 )
         except Exception as exc:
-            logger.error("Recheck unexpected error: %s", exc)
+            logger.error("Recheck unexpected error: %s", redact_sensitive_text(str(exc)))
             safe_err = sanitize_error_message(exc, fallback="Fetch failed")
             await repo.record_check_event(
                 policy_id=policy_id,
@@ -755,14 +998,37 @@ async def check_policy_for_updates(
             new_snapshot_id=latest_snap["id"],
         )
 
-    # Content changed! Calculate deterministic diff
+    # Content changed! Calculate deterministic diff and ensure text is not a duplicate of any stored snapshot
     diff_res = compute_policy_diff(latest_snap["extracted_text"], normalized_text)
+    matched_historical = await _find_matching_policy_snapshot(policy_id, normalized_text, content_hash)
+    if not diff_res.get("has_changes") or matched_historical is not None:
+        matched_id = (matched_historical or latest_snap)["id"]
+        await repo.record_check_event(
+            policy_id=policy_id,
+            status="unchanged",
+            message="No new textual changes detected compared to stored snapshots.",
+            old_snapshot_id=latest_snap["id"],
+            new_snapshot_id=matched_id,
+        )
+        await repo.update_policy(policy_id, {
+            "last_checked_at": datetime.now(timezone.utc),
+        })
+        return CheckResponse(
+            status="unchanged",
+            policy_id=policy_id,
+            message="No textual changes detected. Content matches an already-stored snapshot.",
+            old_snapshot_id=latest_snap["id"],
+            new_snapshot_id=matched_id,
+        )
 
+    # Permanently preserve older snapshot before saving the newer snapshot ID
+    await repo.ensure_snapshot_persisted(latest_snap)
+    resolved_extractor = "self" if self_doc else ("archive" if provenance == "archive" else "http")
     new_snapshot = await repo.create_snapshot(
         policy_id=policy_id,
         content_hash=content_hash,
         extracted_text=normalized_text,
-        extractor=extractor if "extractor" in locals() else ("archive" if provenance == "archive" else "http"),
+        extractor=resolved_extractor,
         extraction_status="success",
         source_status_code=status_code,
         title=title,
@@ -775,6 +1041,7 @@ async def check_policy_for_updates(
         old_text=latest_snap["extracted_text"],
         new_text=normalized_text,
     )
+    risk_res = await analyze_policy_risk(normalized_text)
 
     analysis_doc = await repo.create_analysis(
         policy_id=policy_id,
@@ -782,7 +1049,9 @@ async def check_policy_for_updates(
         old_snapshot_id=latest_snap["id"],
         new_snapshot_id=new_snapshot["id"],
         summary=ai_res["summary"],
-        findings=[],
+        risk_score=risk_res.get("risk_score"),
+        risk_level=risk_res.get("risk_level"),
+        findings=risk_res.get("findings", []),
         changes=ai_res["changes"],
         model_id=ai_res["model_id"],
         validation_status=ai_res["validation_status"],
@@ -834,6 +1103,55 @@ async def get_policy_history(
         )
         for e in events
     ]
+
+
+@router.get("/{policy_id}/diffs", response_model=List[DiffReportResponse])
+async def list_policy_diff_reports(
+    policy_id: str = Path(..., pattern=POLICY_ID_PATTERN, description="Unique policy identifier"),
+):
+    """List all clean historical change diff reports (#1, #2, ...) for a policy in chronological order."""
+    policy = await repo.get_policy_by_id(policy_id)
+    if not policy:
+        raise HTTPException(status_code=404, detail="Policy not found")
+    reports, _ = await _get_clean_policy_reports(policy_id, policy.get("latest_snapshot_id"))
+    return reports
+
+
+@router.get("/{policy_id}/snapshots", response_model=List[SnapshotSummaryResponse])
+async def list_policy_snapshots(
+    policy_id: str = Path(..., pattern=POLICY_ID_PATTERN, description="Unique policy identifier"),
+):
+    """List all unique permanently stored historical snapshots for a policy with version numbers."""
+    policy = await repo.get_policy_by_id(policy_id)
+    if not policy:
+        raise HTTPException(status_code=404, detail="Policy not found")
+
+    snaps_asc = await repo.list_snapshots_for_policy(policy_id, ascending=True)
+    unique_snaps, _, effective_latest_id, _ = _deduplicate_snapshots_chronological(
+        snaps_asc,
+        policy.get("latest_snapshot_id"),
+    )
+    summaries = []
+    for idx, snap in enumerate(unique_snaps, start=1):
+        text_val = snap.get("extracted_text") or ""
+        summaries.append(
+            SnapshotSummaryResponse(
+                id=snap["id"],
+                policy_id=snap["policy_id"],
+                version=idx,
+                checked_at=snap["checked_at"],
+                content_hash=snap["content_hash"],
+                extractor=snap.get("extractor", "http"),
+                extraction_status=snap.get("extraction_status", "success"),
+                source_status_code=snap.get("source_status_code", 200),
+                title=snap.get("title"),
+                provenance=snap.get("provenance", "live"),
+                char_count=len(text_val),
+                is_latest=(snap["id"] == effective_latest_id) or (effective_latest_id is None and idx == len(unique_snaps)),
+            )
+        )
+    summaries.reverse()
+    return summaries
 
 
 @router.get("/{policy_id}/snapshots/{snapshot_id}", response_model=SnapshotResponse)
@@ -902,7 +1220,7 @@ async def reanalyze_policy(
             if not is_live_identical:
                 active_text = live_norm
         except Exception as exc:
-            logger.info("Could not re-fetch live page during re-analysis (%s); verifying against DB snapshot.", exc)
+            logger.info("Could not re-fetch live page during re-analysis (%s); verifying against DB snapshot.", redact_sensitive_text(str(exc)))
             is_live_identical = True
 
     # 2. Check if a valid previous analysis exists for this snapshot
@@ -910,6 +1228,17 @@ async def reanalyze_policy(
     has_valid_previous_analysis = (
         latest_analysis is not None
         and latest_analysis.get("new_snapshot_id") == snap_id
+    )
+    effective_provenance = (
+        policy.get("provenance")
+        or (latest_analysis.get("provenance") if latest_analysis else None)
+        or snapshot.get("provenance")
+        or "live"
+    )
+    effective_warnings = (
+        (latest_analysis.get("warnings") if latest_analysis else None)
+        or snapshot.get("warnings")
+        or []
     )
 
     # 3. Industry standard: If live fetched text matches DB snapshot character-for-character,
@@ -919,6 +1248,7 @@ async def reanalyze_policy(
             "Re-analysis verified live page for %s: text is identical character-for-character to DB snapshot. Preserving existing baseline analysis.",
             policy.get("canonical_url"),
         )
+        diff_reports, effective_latest_id = await _get_clean_policy_reports(policy_id, snap_id)
         return PolicyResponse(
             id=policy["id"],
             url=policy["url"],
@@ -927,13 +1257,100 @@ async def reanalyze_policy(
             status=policy["status"],
             created_at=policy["created_at"],
             last_checked_at=policy.get("last_checked_at"),
-            latest_snapshot_id=snap_id,
+            latest_snapshot_id=effective_latest_id or snap_id,
             latest_analysis=_format_analysis_response(latest_analysis),
+            diff_reports=diff_reports,
             reanalysis_status="skipped_unchanged",
+            provenance=effective_provenance,
+            warnings=effective_warnings,
         )
 
-    # 4. Otherwise (fallback upgrade, text changed, or explicit force), run single-pass analysis on verified text:
-    ai_res = await analyze_policy_risk(active_text)
+    # 4. If live text actually changed during re-analysis, preserve old snapshot & create a new snapshot + diff report
+    if not is_live_identical:
+        diff_res = compute_policy_diff(snapshot["extracted_text"], active_text)
+        active_hash = compute_content_hash(active_text)
+        matched_historical = await _find_matching_policy_snapshot(policy_id, active_text, active_hash)
+        if (not diff_res.get("has_changes") or matched_historical is not None) and has_valid_previous_analysis:
+            diff_reports, effective_latest_id = await _get_clean_policy_reports(policy_id, snap_id)
+            return PolicyResponse(
+                id=policy["id"],
+                url=policy["url"],
+                canonical_url=policy["canonical_url"],
+                title=policy["title"],
+                status=policy["status"],
+                created_at=policy["created_at"],
+                last_checked_at=policy.get("last_checked_at"),
+                latest_snapshot_id=effective_latest_id or snap_id,
+                latest_analysis=_format_analysis_response(latest_analysis),
+                diff_reports=diff_reports,
+                reanalysis_status="skipped_unchanged",
+                provenance=effective_provenance,
+                warnings=effective_warnings,
+            )
+        if diff_res.get("has_changes") and matched_historical is None:
+            await repo.ensure_snapshot_persisted(snapshot)
+            new_snap = await repo.create_snapshot(
+                policy_id=policy_id,
+                content_hash=active_hash,
+                extracted_text=active_text,
+                extractor=snapshot.get("extractor", "http"),
+                extraction_status="success",
+                source_status_code=200,
+                title=policy.get("title") or "Policy Document",
+                provenance=effective_provenance,
+                warnings=effective_warnings,
+            )
+            diff_ai = await explain_policy_changes(
+                diff_data=diff_res,
+                old_text=snapshot["extracted_text"],
+                new_text=active_text,
+            )
+            risk_ai = await analyze_policy_risk(active_text)
+            analysis_doc = await repo.create_analysis(
+                policy_id=policy_id,
+                analysis_type="change",
+                old_snapshot_id=snap_id,
+                new_snapshot_id=new_snap["id"],
+                summary=diff_ai["summary"],
+                risk_score=risk_ai.get("risk_score"),
+                risk_level=risk_ai.get("risk_level"),
+                findings=risk_ai.get("findings", []),
+                changes=diff_ai["changes"],
+                model_id=diff_ai["model_id"],
+                validation_status=diff_ai["validation_status"],
+                provenance=effective_provenance,
+                warnings=effective_warnings,
+            )
+            await repo.record_check_event(
+                policy_id=policy_id,
+                status="changed",
+                message="Wording changes detected and analyzed.",
+                old_snapshot_id=snap_id,
+                new_snapshot_id=new_snap["id"],
+            )
+            await repo.update_policy(policy_id, {
+                "latest_snapshot_id": new_snap["id"],
+                "last_checked_at": datetime.now(timezone.utc),
+            })
+            diff_reports, effective_latest_id = await _get_clean_policy_reports(policy_id, new_snap["id"])
+            return PolicyResponse(
+                id=policy["id"],
+                url=policy["url"],
+                canonical_url=policy["canonical_url"],
+                title=policy["title"],
+                status=policy["status"],
+                created_at=policy["created_at"],
+                last_checked_at=datetime.now(timezone.utc),
+                latest_snapshot_id=effective_latest_id or new_snap["id"],
+                latest_analysis=_format_analysis_response(analysis_doc),
+                diff_reports=diff_reports,
+                reanalysis_status="reanalyzed",
+                provenance=effective_provenance,
+                warnings=effective_warnings,
+            )
+
+    # 5. Otherwise (identical text needing analysis refresh/upgrade), re-score verified snapshot text
+    ai_res = await analyze_policy_risk(snapshot["extracted_text"])
     analysis_doc = await repo.create_analysis(
         policy_id=policy_id,
         analysis_type="initial",
@@ -945,6 +1362,8 @@ async def reanalyze_policy(
         changes=[],
         model_id=ai_res["model_id"],
         validation_status=ai_res["validation_status"],
+        provenance=effective_provenance,
+        warnings=effective_warnings,
     )
 
     await repo.record_check_event(
@@ -958,6 +1377,7 @@ async def reanalyze_policy(
         "last_checked_at": datetime.now(timezone.utc),
     })
 
+    diff_reports, effective_latest_id = await _get_clean_policy_reports(policy_id, snap_id)
     return PolicyResponse(
         id=policy["id"],
         url=policy["url"],
@@ -966,9 +1386,12 @@ async def reanalyze_policy(
         status=policy["status"],
         created_at=policy["created_at"],
         last_checked_at=datetime.now(timezone.utc),
-        latest_snapshot_id=snap_id,
+        latest_snapshot_id=effective_latest_id or snap_id,
         latest_analysis=_format_analysis_response(analysis_doc),
+        diff_reports=diff_reports,
         reanalysis_status="reanalyzed",
+        provenance=effective_provenance,
+        warnings=effective_warnings,
     )
 
 
@@ -978,7 +1401,7 @@ async def delete_policy_endpoint(
     policy_id: str = Path(..., pattern=POLICY_ID_PATTERN, description="Unique policy identifier"),
     _: None = Depends(require_admin_access),
 ):
-    """Delete a tracked policy and all associated snapshots, analyses, and check events (admin protected in production)."""
+    """Delete a tracked policy in non-production development/test environments (universally disabled in production)."""
     deleted = await repo.delete_policy(policy_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Policy not found")

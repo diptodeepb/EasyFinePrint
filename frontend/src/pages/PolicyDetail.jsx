@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   ArrowLeft,
+  ArrowRight,
   RefreshCw,
   ExternalLink,
   Clock,
@@ -13,6 +14,8 @@ import {
   X,
   AlertCircle,
   Globe,
+  GitCompare,
+  History,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatLocalDate } from '../lib/dateUtils';
@@ -25,22 +28,20 @@ import VersionHistory from '../components/VersionHistory';
 export default function PolicyDetail() {
   const { id } = useParams();
   const [policy, setPolicy] = useState(null);
-  const [snapshot, setSnapshot] = useState(null);
+  const [snapshotsList, setSnapshotsList] = useState([]);
+  const [snapshotCache, setSnapshotCache] = useState({});
+  const [snapshotErrors, setSnapshotErrors] = useState({});
   const [history, setHistory] = useState([]);
   const [activeTab, setActiveTab] = useState('findings');
+  const [selectedReportId, setSelectedReportId] = useState(null);
+  const [selectedSnapshotId, setSelectedSnapshotId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
   const [checkResult, setCheckResult] = useState(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzingSeconds, setAnalyzingSeconds] = useState(0);
-  const [rawSnapshotText, setRawSnapshotText] = useState('');
-  const [fullSourceState, setFullSourceState] = useState({
-    key: null,
-    oldText: null,
-    newText: null,
-    loading: false,
-    error: '',
-  });
+  const [snapshotLoadError, setSnapshotLoadError] = useState('');
+  const [fullSourceError, setFullSourceError] = useState('');
   const [error, setError] = useState('');
   const [loadedId, setLoadedId] = useState(null);
 
@@ -56,23 +57,28 @@ export default function PolicyDetail() {
   }, [analyzing]);
 
   const fetchPolicyBundle = useCallback(async (targetId) => {
-    const pData = await api.getPolicy(targetId);
-    const hData = await api.getPolicyHistory(targetId);
+    const [pData, hData, snapsData] = await Promise.all([
+      api.getPolicy(targetId),
+      api.getPolicyHistory(targetId),
+      api.listSnapshots(targetId).catch(() => []),
+    ]);
     const sData = pData.latest_snapshot_id
       ? await api.getSnapshot(targetId, pData.latest_snapshot_id)
       : null;
-    return { pData, hData, sData };
+    return { pData, hData, snapsData, sData };
   }, []);
 
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
-      const { pData, hData, sData } = await fetchPolicyBundle(id);
+      const { pData, hData, snapsData, sData } = await fetchPolicyBundle(id);
       setPolicy(pData);
       setHistory(hData);
-      setSnapshot(sData);
-      setRawSnapshotText(sData?.extracted_text || '');
+      setSnapshotsList(snapsData || []);
+      if (sData?.id) {
+        setSnapshotCache((prev) => ({ ...prev, [sData.id]: sData }));
+      }
       setLoadedId(id);
     } catch (err) {
       setError(err.message || 'Failed to load policy');
@@ -86,12 +92,21 @@ export default function PolicyDetail() {
     let active = true;
     const syncPolicy = async () => {
       try {
-        const { pData, hData, sData } = await fetchPolicyBundle(id);
+        const { pData, hData, snapsData, sData } = await fetchPolicyBundle(id);
         if (!active) return;
         setPolicy(pData);
         setHistory(hData);
-        setSnapshot(sData);
-        setRawSnapshotText(sData?.extracted_text || '');
+        setSnapshotsList(snapsData || []);
+        setSelectedReportId(null);
+        setSelectedSnapshotId(null);
+        setSnapshotLoadError('');
+        setFullSourceError('');
+        setSnapshotErrors({});
+        if (sData?.id) {
+          setSnapshotCache({ [sData.id]: sData });
+        } else {
+          setSnapshotCache({});
+        }
         setError('');
       } catch (err) {
         if (active) {
@@ -118,6 +133,8 @@ export default function PolicyDetail() {
       setCheckResult(res);
       await loadData();
       if (res.status === 'changed') {
+        setSelectedReportId(null);
+        setSelectedSnapshotId(null);
         setActiveTab('diff');
       }
     } catch (err) {
@@ -161,111 +178,187 @@ export default function PolicyDetail() {
 
   const analysis = policy?.latest_analysis;
   const latestSnapshotId = policy?.latest_snapshot_id || null;
-  const oldDiffSnapshotId = analysis?.old_snapshot_id || null;
-  const newDiffSnapshotId = analysis?.new_snapshot_id || latestSnapshotId || null;
-  const fullSourceKey = oldDiffSnapshotId
-    ? `${id}:${oldDiffSnapshotId}:${newDiffSnapshotId || ''}`
-    : null;
+  const latestSnapshot = latestSnapshotId ? snapshotCache[latestSnapshotId] || null : null;
 
-  const fullSourceInFlightRef = React.useRef(null);
-
-  const fetchFullSourcePair = useCallback(async () => {
-    if (!id || !oldDiffSnapshotId || !fullSourceKey) return null;
-    const needSeparateNew = Boolean(newDiffSnapshotId && newDiffSnapshotId !== latestSnapshotId);
-    const [oldSnap, newSnap] = await Promise.all([
-      api.getSnapshot(id, oldDiffSnapshotId),
-      needSeparateNew ? api.getSnapshot(id, newDiffSnapshotId) : Promise.resolve(null),
-    ]);
-    return {
-      key: fullSourceKey,
-      oldText: oldSnap?.extracted_text ?? '',
-      newText: needSeparateNew ? (newSnap?.extracted_text ?? '') : rawSnapshotText,
-      loading: false,
-      error: '',
-    };
-  }, [id, oldDiffSnapshotId, newDiffSnapshotId, latestSnapshotId, fullSourceKey, rawSnapshotText]);
-
-  const loadComparisonSnapshots = useCallback(async () => {
-    if (!fullSourceKey || fullSourceInFlightRef.current === fullSourceKey) return;
-    if (
-      fullSourceState.key === fullSourceKey &&
-      fullSourceState.oldText !== null &&
-      fullSourceState.newText !== null
-    ) {
-      return;
+  const diffReports = useMemo(() => {
+    const serverReports = policy?.diff_reports;
+    if (Array.isArray(serverReports) && serverReports.length > 0) {
+      return serverReports;
     }
-
-    fullSourceInFlightRef.current = fullSourceKey;
-    setFullSourceState({
-      key: fullSourceKey,
-      oldText: null,
-      newText: null,
-      loading: true,
-      error: '',
-    });
-
-    try {
-      const nextState = await fetchFullSourcePair();
-      if (nextState) {
-        setFullSourceState(nextState);
-      }
-    } catch (err) {
-      setFullSourceState({
-        key: fullSourceKey,
-        oldText: null,
-        newText: null,
-        loading: false,
-        error: err.message || 'Failed to load full version snapshots.',
-      });
-    } finally {
-      if (fullSourceInFlightRef.current === fullSourceKey) {
-        fullSourceInFlightRef.current = null;
-      }
+    if (analysis?.analysis_type === 'change') {
+      return [
+        {
+          id: analysis.id,
+          report_number: 1,
+          policy_id: analysis.policy_id,
+          old_snapshot_id: analysis.old_snapshot_id || null,
+          new_snapshot_id: analysis.new_snapshot_id || latestSnapshotId,
+          summary: analysis.summary || '',
+          changes: analysis.changes || [],
+          total_changes: (analysis.changes || []).length,
+          additions: (analysis.changes || []).filter((c) => c.change_type === 'addition').length,
+          removals: (analysis.changes || []).filter((c) => c.change_type === 'removal').length,
+          modifications: (analysis.changes || []).filter((c) => c.change_type === 'modification').length,
+          model_id: analysis.model_id,
+          created_at: analysis.created_at,
+          validation_status: analysis.validation_status,
+          provenance: analysis.provenance || 'live',
+        },
+      ];
     }
-  }, [
-    fullSourceKey,
-    fullSourceState.key,
-    fullSourceState.oldText,
-    fullSourceState.newText,
-    fetchFullSourcePair,
-  ]);
+    return [];
+  }, [policy?.diff_reports, analysis, latestSnapshotId]);
 
+  const selectedReport = useMemo(
+    () => diffReports.find((r) => r.id === selectedReportId) || null,
+    [diffReports, selectedReportId],
+  );
+
+  const snapshotVersionById = useMemo(() => {
+    const map = {};
+    for (const item of snapshotsList) {
+      map[item.id] = item.version;
+    }
+    return map;
+  }, [snapshotsList]);
+
+  const reportOldId = selectedReport?.old_snapshot_id || null;
+  const reportNewId = selectedReport?.new_snapshot_id || null;
+  const reportOldSnap = reportOldId ? snapshotCache[reportOldId] || null : null;
+  const reportNewSnap = reportNewId ? snapshotCache[reportNewId] || null : null;
+  const reportOldText = reportOldSnap?.extracted_text || null;
+  const reportNewText = reportNewSnap?.extracted_text || null;
+  const reportOldError = reportOldId ? snapshotErrors[reportOldId] || '' : '';
+  const reportNewError = reportNewId ? snapshotErrors[reportNewId] || '' : '';
+
+  const snapshotInFlightRef = useRef(new Set());
+
+  const ensureSnapshotsCached = useCallback(
+    async (snapIds, onError) => {
+      const missing = snapIds.filter(
+        (sid) =>
+          sid &&
+          !snapshotCache[sid] &&
+          !snapshotErrors[sid] &&
+          !snapshotInFlightRef.current.has(sid),
+      );
+      if (missing.length === 0) return;
+
+      missing.forEach((sid) => snapshotInFlightRef.current.add(sid));
+      try {
+        const results = await Promise.allSettled(missing.map((sid) => api.getSnapshot(id, sid)));
+        const nextCache = {};
+        const nextErrors = {};
+        results.forEach((res, idx) => {
+          const sid = missing[idx];
+          if (res.status === 'fulfilled') {
+            const snap = res.value;
+            if (snap?.id) {
+              nextCache[snap.id] = snap;
+              if (!snap.extracted_text) {
+                nextErrors[snap.id] = 'Stored snapshot contains no extracted text.';
+              }
+            }
+          } else {
+            nextErrors[sid] = res.reason?.message || 'Snapshot is not present in storage.';
+          }
+        });
+        if (Object.keys(nextCache).length > 0) {
+          setSnapshotCache((prev) => ({ ...prev, ...nextCache }));
+        }
+        if (Object.keys(nextErrors).length > 0) {
+          setSnapshotErrors((prev) => ({ ...prev, ...nextErrors }));
+          if (onError) {
+            onError(Object.values(nextErrors)[0]);
+          }
+        }
+      } finally {
+        missing.forEach((sid) => snapshotInFlightRef.current.delete(sid));
+      }
+    },
+    [id, snapshotCache, snapshotErrors],
+  );
+
+  // Load snapshots for the currently opened Diff Change Report
   useEffect(() => {
-    if (activeTab !== 'diff' || !fullSourceKey) return;
-    if (fullSourceState.key === fullSourceKey) return;
+    if (activeTab !== 'diff' || !selectedReport) return;
+    const needed = [reportOldId, reportNewId].filter(
+      (sid) => sid && !snapshotCache[sid] && !snapshotErrors[sid],
+    );
+    if (needed.length === 0) return;
 
     let active = true;
-    const syncFullSource = async () => {
-      try {
-        const nextState = await fetchFullSourcePair();
-        if (active && nextState) {
-          setFullSourceState(nextState);
+    const loadReportSnaps = async () => {
+      const results = await Promise.allSettled(needed.map((sid) => api.getSnapshot(id, sid)));
+      if (!active) return;
+      const nextCache = {};
+      const nextErrors = {};
+      results.forEach((res, idx) => {
+        const sid = needed[idx];
+        if (res.status === 'fulfilled') {
+          const snap = res.value;
+          if (snap?.id) {
+            nextCache[snap.id] = snap;
+            if (!snap.extracted_text) {
+              nextErrors[snap.id] = 'Stored snapshot contains no extracted text.';
+            }
+          }
+        } else {
+          nextErrors[sid] = res.reason?.message || 'Snapshot is not present in storage.';
         }
-      } catch (err) {
-        if (active) {
-          setFullSourceState({
-            key: fullSourceKey,
-            oldText: null,
-            newText: null,
-            loading: false,
-            error: err.message || 'Failed to load full version snapshots.',
-          });
-        }
+      });
+      if (Object.keys(nextCache).length > 0) {
+        setSnapshotCache((prev) => ({ ...prev, ...nextCache }));
+      }
+      if (Object.keys(nextErrors).length > 0) {
+        setSnapshotErrors((prev) => ({ ...prev, ...nextErrors }));
+        setFullSourceError(Object.values(nextErrors)[0]);
+      } else {
+        setFullSourceError('');
       }
     };
-    syncFullSource();
+    loadReportSnaps();
     return () => {
       active = false;
     };
-  }, [activeTab, fullSourceKey, fullSourceState.key, fetchFullSourcePair]);
+  }, [activeTab, selectedReport, reportOldId, reportNewId, id, snapshotCache, snapshotErrors]);
 
-  const rawChanges = analysis?.changes;
-  const loadedOldText = fullSourceState.key === fullSourceKey ? fullSourceState.oldText : null;
-  const loadedNewText = fullSourceState.key === fullSourceKey ? fullSourceState.newText : null;
-  const separateDiffCount = React.useMemo(
-    () => expandChangesToSeparateHunks(rawChanges || [], loadedOldText, loadedNewText).length,
-    [rawChanges, loadedOldText, loadedNewText],
-  );
+  const displayedSnapshotId = selectedSnapshotId || latestSnapshotId;
+  const displayedSnapshot = displayedSnapshotId ? snapshotCache[displayedSnapshotId] || null : null;
+
+  // Load selected historical snapshot when viewing Source Text tab
+  useEffect(() => {
+    if (activeTab !== 'raw' || !displayedSnapshotId) return;
+    if (snapshotCache[displayedSnapshotId] || snapshotErrors[displayedSnapshotId]) return;
+
+    let active = true;
+    const loadSelectedSnap = async () => {
+      try {
+        const snap = await api.getSnapshot(id, displayedSnapshotId);
+        if (!active) return;
+        setSnapshotLoadError('');
+        if (snap?.id) {
+          setSnapshotCache((prev) => ({ ...prev, [snap.id]: snap }));
+        }
+      } catch (err) {
+        if (active) {
+          const msg = err.message || 'Historical snapshot is not present in storage.';
+          setSnapshotErrors((prev) => ({ ...prev, [displayedSnapshotId]: msg }));
+          setSnapshotLoadError(msg);
+        }
+      }
+    };
+    loadSelectedSnap();
+    return () => {
+      active = false;
+    };
+  }, [activeTab, displayedSnapshotId, id, snapshotCache, snapshotErrors]);
+
+  const handleViewSnapshotFromLog = (targetSnapId) => {
+    setSnapshotLoadError('');
+    setSelectedSnapshotId(targetSnapId || latestSnapshotId);
+    setActiveTab('raw');
+  };
 
   if (loading || loadedId !== id) {
     return (
@@ -293,18 +386,17 @@ export default function PolicyDetail() {
   }
 
   const findings = analysis?.findings || [];
-  const changes = analysis?.changes || [];
   const isFallback = analysis?.model_id === 'deterministic-fallback';
   const isUserProvided =
     policy?.provenance === 'user_pasted' ||
     analysis?.provenance === 'user_pasted' ||
-    snapshot?.extractor === 'user_pasted' ||
-    snapshot?.provenance === 'user_pasted';
+    latestSnapshot?.extractor === 'user_pasted' ||
+    latestSnapshot?.provenance === 'user_pasted';
   const isArchived =
     policy?.provenance === 'archive' ||
     analysis?.provenance === 'archive' ||
-    snapshot?.extractor === 'archive' ||
-    snapshot?.provenance === 'archive';
+    latestSnapshot?.extractor === 'archive' ||
+    latestSnapshot?.provenance === 'archive';
 
   return (
     <div className="max-w-5xl mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-5 sm:space-y-6">
@@ -720,7 +812,7 @@ export default function PolicyDetail() {
               : 'text-[#5c5549] hover:text-[#1c1917] hover:bg-[#ded6c6]/60 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-zinc-900 dark:active:bg-zinc-800 transition-colors'
           }`}
         >
-          Diffs ({separateDiffCount})
+          Diffs ({diffReports.length})
         </button>
 
         <button
@@ -785,42 +877,315 @@ export default function PolicyDetail() {
         </div>
       )}
 
-      {/* Tab 2: Diff & Changes */}
+      {/* Tab 2: Diff Change Reports & Detailed Diff Viewer */}
       {activeTab === 'diff' && (
-        <DiffViewer
-          key={id}
-          changes={changes}
-          analysisSummary={analysis?.analysis_type === 'change' ? analysis?.summary : ''}
-          oldFullText={fullSourceState.key === fullSourceKey ? fullSourceState.oldText : null}
-          newFullText={fullSourceState.key === fullSourceKey ? fullSourceState.newText : null}
-          oldSnapshotId={oldDiffSnapshotId}
-          newSnapshotId={newDiffSnapshotId}
-          fullSourceLoading={Boolean(
-            fullSourceKey && (fullSourceState.key !== fullSourceKey || fullSourceState.loading),
+        <div className="space-y-4">
+          {diffReports.length === 0 ? (
+            <div className="p-8 text-center rounded-xl panel card-3d text-[#78716c] dark:text-zinc-500 text-xs font-mono space-y-1.5">
+              <GitCompare className="w-5 h-5 mx-auto opacity-70" />
+              <div className="text-[#1c1917] dark:text-zinc-200 font-semibold text-sm">
+                No Diff Change Reports Yet
+              </div>
+              <p className="max-w-md mx-auto leading-relaxed">
+                No textual changes have been detected since the initial baseline snapshot. Run &ldquo;Check for Updates&rdquo; to compare against a newer policy version.
+              </p>
+            </div>
+          ) : selectedReport ? (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 p-3.5 sm:p-4 rounded-xl panel card-3d-sm">
+                <div className="flex flex-col gap-3 text-xs font-mono">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedReportId(null);
+                      setFullSourceError('');
+                    }}
+                    className="self-start inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded-md bg-[#f5eedf] hover:bg-[#ece5d8] dark:bg-zinc-900 dark:hover:bg-zinc-800 text-[#1c1917] dark:text-zinc-200 btn-3d-sm cursor-pointer min-h-[34px] sm:min-h-0"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>All Reports ({diffReports.length})</span>
+                  </button>
+                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-0.5">
+                    <span className="text-sm sm:text-base font-semibold tracking-tight text-[#1c1917] dark:text-zinc-100">
+                      Diff Change Report #{selectedReport.report_number}
+                    </span>
+                    {selectedReport.old_snapshot_id && selectedReport.new_snapshot_id && (
+                      <span className="px-2 py-0.5 rounded bg-[#ece5d8] dark:bg-zinc-900 border border-[#d5cbba] dark:border-zinc-800 text-[11px] text-[#5c5549] dark:text-zinc-400">
+                        {snapshotVersionById[selectedReport.old_snapshot_id]
+                          ? `v${snapshotVersionById[selectedReport.old_snapshot_id]}`
+                          : selectedReport.old_snapshot_id}{' '}
+                        &rarr;{' '}
+                        {snapshotVersionById[selectedReport.new_snapshot_id]
+                          ? `v${snapshotVersionById[selectedReport.new_snapshot_id]}`
+                          : selectedReport.new_snapshot_id}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {selectedReport.created_at && (
+                  <span className="text-[11px] font-mono text-[#78716c] dark:text-zinc-500 flex items-center gap-1">
+                    <Clock className="w-3 h-3 shrink-0" />
+                    <span>{formatLocalDate(selectedReport.created_at)}</span>
+                  </span>
+                )}
+              </div>
+
+              {(() => {
+                const oldMissing = Boolean(
+                  !reportOldId ||
+                    reportOldError ||
+                    (reportOldSnap && !reportOldSnap.extracted_text),
+                );
+                const newMissing = Boolean(
+                  !reportNewId ||
+                    reportNewError ||
+                    (reportNewSnap && !reportNewSnap.extracted_text),
+                );
+                const noChangesRecorded = (selectedReport.changes || []).length === 0;
+                const oldLabel = reportOldId
+                  ? snapshotVersionById[reportOldId]
+                    ? `v${snapshotVersionById[reportOldId]} (${reportOldId})`
+                    : reportOldId
+                  : 'previous version';
+                const newLabel = reportNewId
+                  ? snapshotVersionById[reportNewId]
+                    ? `v${snapshotVersionById[reportNewId]} (${reportNewId})`
+                    : reportNewId
+                  : 'updated version';
+
+                let missingNotice = '';
+                if (oldMissing && newMissing) {
+                  missingNotice =
+                    'Both the previous and updated snapshots for this historical report are not present in storage. Full-source comparison is unavailable, and missing text will not be reconstructed.';
+                } else if (oldMissing) {
+                  missingNotice = `Previous snapshot (${oldLabel}) is not present in storage${reportOldError ? ` (${reportOldError})` : ''}. Showing only the recorded diff items below; full-source comparison is unavailable.`;
+                } else if (newMissing) {
+                  missingNotice = `Updated snapshot (${newLabel}) is not present in storage${reportNewError ? ` (${reportNewError})` : ''}. Showing only the recorded diff items below; full-source comparison is unavailable.`;
+                }
+
+                const loadingSnaps = Boolean(
+                  (reportOldId && !reportOldSnap && !reportOldError) ||
+                    (reportNewId && !reportNewSnap && !reportNewError),
+                );
+
+                return (
+                  <>
+                    {(missingNotice || noChangesRecorded) && (
+                      <div className="p-3 rounded-lg bg-amber-500/10 dark:bg-amber-950/30 border border-amber-500/30 dark:border-amber-900/60 text-amber-900 dark:text-amber-300 text-xs font-mono flex items-start gap-2.5 leading-relaxed [overflow-wrap:anywhere]">
+                        <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <div className="space-y-1">
+                          {missingNotice && <p>{missingNotice}</p>}
+                          {noChangesRecorded && (
+                            <p>
+                              No individual clause or line changes were stored for this report. EasyFinePrint will not fabricate missing diff blocks.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    <DiffViewer
+                      key={selectedReport.id}
+                      changes={selectedReport.changes || []}
+                      analysisSummary={selectedReport.summary || ''}
+                      oldFullText={reportOldText}
+                      newFullText={reportNewText}
+                      oldSnapshotId={oldMissing ? null : reportOldId}
+                      newSnapshotId={newMissing ? null : reportNewId}
+                      fullSourceLoading={loadingSnaps}
+                      fullSourceError={fullSourceError || reportOldError || reportNewError}
+                      fullSourceUnavailableReason={missingNotice}
+                      onRequestFullSource={() =>
+                        ensureSnapshotsCached([reportOldId, reportNewId], setFullSourceError)
+                      }
+                    />
+                  </>
+                );
+              })()}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {diffReports.map((report) => {
+                const rOld = report.old_snapshot_id
+                  ? (snapshotCache[report.old_snapshot_id]?.extracted_text ?? null)
+                  : null;
+                const rNew = report.new_snapshot_id
+                  ? (snapshotCache[report.new_snapshot_id]?.extracted_text ?? null)
+                  : null;
+                const expanded = expandChangesToSeparateHunks(report.changes || [], rOld, rNew);
+                const totalDiffs = expanded.length;
+                const addCount = expanded.filter((c) => c.change_type === 'addition').length;
+                const remCount = expanded.filter((c) => c.change_type === 'removal').length;
+                const modCount = expanded.filter((c) => c.change_type === 'modification').length;
+                const oldVer = report.old_snapshot_id ? snapshotVersionById[report.old_snapshot_id] : null;
+                const newVer = report.new_snapshot_id ? snapshotVersionById[report.new_snapshot_id] : null;
+
+                return (
+                  <button
+                    key={report.id}
+                    type="button"
+                    onClick={() => {
+                      setFullSourceError('');
+                      setSelectedReportId(report.id);
+                    }}
+                    className="w-full text-left p-3.5 sm:p-5 rounded-xl panel card-3d-interactive cursor-pointer space-y-2.5 sm:space-y-3 group block"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 font-mono">
+                        <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#1c1917] dark:text-zinc-100">
+                          <GitCompare className="w-4 h-4 text-[#5c5549] dark:text-zinc-400 shrink-0" />
+                          <span>Diff Change Report #{report.report_number}</span>
+                        </span>
+                        {oldVer && newVer && (
+                          <span className="px-2 py-0.5 rounded bg-[#ece5d8] dark:bg-zinc-900 border border-[#d5cbba] dark:border-zinc-800 text-[11px] text-[#5c5549] dark:text-zinc-400">
+                            v{oldVer} &rarr; v{newVer}
+                          </span>
+                        )}
+                        {report.created_at && (
+                          <span className="text-[11px] text-[#78716c] dark:text-zinc-500 flex items-center gap-1">
+                            <Clock className="w-3 h-3 shrink-0" />
+                            <span>{formatLocalDate(report.created_at)}</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono shrink-0">
+                        <span className="px-2 py-0.5 rounded bg-[#ece5d8] border border-[#d5cbba] text-[#5c5549] dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-300">
+                          {totalDiffs} diff{totalDiffs === 1 ? '' : 's'}
+                        </span>
+                        {addCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-900/50 dark:text-emerald-400">
+                            +{addCount}
+                          </span>
+                        )}
+                        {remCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:bg-rose-950/40 dark:border-rose-900/50 dark:text-rose-400">
+                            -{remCount}
+                          </span>
+                        )}
+                        {modCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:bg-amber-950/40 dark:border-amber-900/50 dark:text-amber-400">
+                            ~{modCount}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {report.summary && (
+                      <p className="text-xs text-[#5c5549] dark:text-zinc-400 leading-relaxed line-clamp-2">
+                        {report.summary}
+                      </p>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#d5cbba]/60 dark:border-zinc-800/70 text-xs font-mono">
+                      <span className="text-[11px] text-[#78716c] dark:text-zinc-500 truncate min-w-0">
+                        {report.old_snapshot_id ? `${report.old_snapshot_id} -> ` : ''}
+                        {report.new_snapshot_id || 'Snapshot ID unavailable'}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 font-medium text-[#1c1917] dark:text-zinc-200 group-hover:translate-x-0.5 transition-transform shrink-0">
+                        <span>View Diffs</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           )}
-          fullSourceError={fullSourceState.key === fullSourceKey ? fullSourceState.error : ''}
-          onRequestFullSource={loadComparisonSnapshots}
-        />
+        </div>
       )}
 
       {/* Tab 3: History */}
       {activeTab === 'history' && (
         <VersionHistory
           events={history}
-          onViewSnapshot={() => setActiveTab('raw')}
+          onViewSnapshot={handleViewSnapshotFromLog}
         />
       )}
 
-      {/* Tab 4: Raw Extracted Text */}
+      {/* Tab 4: Raw Extracted Text / Historical Snapshots */}
       {activeTab === 'raw' && (
-        <div className="panel card-3d rounded-xl p-3.5 sm:p-4 space-y-2">
-          <div className="flex flex-col xs:flex-row xs:items-center justify-between gap-1 text-xs font-mono text-[#78716c] dark:text-zinc-500 border-b border-[#d5cbba] dark:border-zinc-800 pb-2">
-            <span>Snapshot Baseline ({rawSnapshotText.length.toLocaleString()} characters)</span>
-            <span className="break-all">ID: {policy.latest_snapshot_id}</span>
+        <div className="panel card-3d rounded-xl p-3.5 sm:p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono text-[#78716c] dark:text-zinc-500 border-b border-[#d5cbba] dark:border-zinc-800 pb-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[#1c1917] dark:text-zinc-200 font-semibold">
+                {displayedSnapshotId && snapshotVersionById[displayedSnapshotId]
+                  ? `Snapshot v${snapshotVersionById[displayedSnapshotId]}`
+                  : 'Snapshot Baseline'}
+              </span>
+              {displayedSnapshot && (
+                <span>
+                  ({(displayedSnapshot.extracted_text || '').length.toLocaleString()} characters)
+                </span>
+              )}
+              {displayedSnapshotId === latestSnapshotId && (
+                <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-900/50 dark:text-emerald-400">
+                  Latest
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
+              {snapshotsList.length > 1 && (
+                <label className="inline-flex items-center gap-1.5 text-[11px] w-full sm:w-auto min-w-0">
+                  <History className="w-3.5 h-3.5 shrink-0" />
+                  <select
+                    aria-label="Select snapshot version"
+                    value={displayedSnapshotId || ''}
+                    onChange={(e) => {
+                      setSnapshotLoadError('');
+                      setSelectedSnapshotId(e.target.value);
+                    }}
+                    className="w-full sm:w-auto max-w-full min-w-0 px-2 py-1.5 sm:py-1 rounded-md bg-[#faf5ec] dark:bg-zinc-950 border border-[#d5cbba] dark:border-zinc-800 text-[#1c1917] dark:text-zinc-200 text-[11px] font-mono cursor-pointer input-3d"
+                  >
+                    {snapshotsList.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        v{s.version}
+                        {s.is_latest ? ' (Latest)' : ''} · {formatLocalDate(s.checked_at)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <span className="break-all text-[11px]">ID: {displayedSnapshotId}</span>
+            </div>
           </div>
-          <pre className="font-mono text-xs text-[#292524] dark:text-zinc-300 whitespace-pre-wrap leading-relaxed max-h-[450px] sm:max-h-[600px] overflow-y-auto p-3 rounded-lg bg-[#faf5ec] dark:bg-zinc-950 border border-[#d5cbba] dark:border-zinc-800/80 break-words overflow-x-auto">
-            {rawSnapshotText || 'No text content available.'}
-          </pre>
+
+          {displayedSnapshotId && latestSnapshotId && displayedSnapshotId !== latestSnapshotId && (
+            <div className="p-2.5 rounded-lg bg-[#faf5ec] dark:bg-zinc-900 border border-[#d5cbba] dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] font-mono text-[#5c5549] dark:text-zinc-400">
+              <span>
+                Viewing permanently stored historical snapshot
+                {snapshotVersionById[displayedSnapshotId] ? ` (v${snapshotVersionById[displayedSnapshotId]})` : ''}.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSnapshotLoadError('');
+                  setSelectedSnapshotId(latestSnapshotId);
+                }}
+                className="w-full sm:w-auto px-2.5 py-1.5 sm:py-1 min-h-[36px] sm:min-h-0 rounded bg-[#f5eedf] hover:bg-[#ece5d8] dark:bg-zinc-800 dark:hover:bg-zinc-700 text-[#1c1917] dark:text-zinc-100 btn-3d-sm cursor-pointer"
+              >
+                View Latest Snapshot
+              </button>
+            </div>
+          )}
+
+          {snapshotLoadError || (displayedSnapshotId && snapshotErrors[displayedSnapshotId]) ? (
+            <div className="p-4 rounded-lg bg-amber-500/10 dark:bg-amber-950/30 border border-amber-500/30 dark:border-amber-900/60 text-amber-900 dark:text-amber-300 text-xs font-mono leading-relaxed [overflow-wrap:anywhere]">
+              Historical snapshot ({displayedSnapshotId}) is not present in storage:{' '}
+              {snapshotLoadError || snapshotErrors[displayedSnapshotId]}
+            </div>
+          ) : displayedSnapshotId && !displayedSnapshot ? (
+            <div className="p-8 text-center text-xs font-mono text-[#78716c] dark:text-zinc-400 space-y-2">
+              <Loader2 className="w-5 h-5 animate-spin mx-auto" />
+              <div>Loading stored snapshot text...</div>
+            </div>
+          ) : (
+            <pre className="font-mono text-xs text-[#292524] dark:text-zinc-300 whitespace-pre-wrap leading-relaxed max-h-[450px] sm:max-h-[600px] overflow-y-auto p-3 rounded-lg bg-[#faf5ec] dark:bg-zinc-950 border border-[#d5cbba] dark:border-zinc-800/80 break-words overflow-x-auto">
+              {displayedSnapshot?.extracted_text || 'No text content available.'}
+            </pre>
+          )}
         </div>
       )}
     </div>

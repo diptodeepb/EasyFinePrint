@@ -28,7 +28,7 @@
         "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
         "Cross-Origin-Opener-Policy": "same-origin",
         "X-Permitted-Cross-Domain-Policies": "none",
-        "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https: http://localhost:8000 http://127.0.0.1:8000; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self';"
+        "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self';"
       },
       "continue": true
     },

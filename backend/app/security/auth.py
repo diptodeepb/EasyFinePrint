@@ -22,17 +22,30 @@ async def require_admin_access(request: Request) -> None:
     """
     Enforce function-level access control on administrative/destructive endpoints (e.g. DELETE).
 
-    - When ADMIN_API_KEY is configured (any environment): requires constant-time match via
+    - In production (ENVIRONMENT=production or VERCEL_ENV=production): destructive DELETE operations
+      are universally disabled (405), even if ADMIN_API_KEY is configured.
+    - Outside production when ADMIN_API_KEY is configured: requires constant-time match via
       `X-Admin-Key` or `Authorization: Bearer <key>`. Brute-force attempts are rate-limited.
-    - When ENVIRONMENT == 'production' and ADMIN_API_KEY is unconfigured: fails closed (403).
-    - When ENVIRONMENT != 'production' and ADMIN_API_KEY is unconfigured: allowed for local dev/test
+    - Outside production when ADMIN_API_KEY is unconfigured: allowed for local dev/test
       unless REQUIRE_ADMIN_KEY=true.
     """
+    if settings.is_production():
+        log_security_event(
+            "delete_method_blocked_in_production",
+            severity="WARNING",
+            detail="Destructive administrative action blocked: disabled universally in production.",
+            request=request,
+        )
+        raise HTTPException(
+            status_code=405,
+            detail="DELETE operations are disabled in production.",
+            headers={"Allow": "GET, POST, HEAD, OPTIONS"},
+        )
+
     configured_key = (settings.admin_api_key or "").strip()
-    is_prod = (settings.environment or "").strip().lower() == "production"
 
     if not configured_key:
-        if is_prod or settings.require_admin_key:
+        if settings.require_admin_key:
             log_security_event(
                 "admin_access_disabled",
                 severity="WARNING",

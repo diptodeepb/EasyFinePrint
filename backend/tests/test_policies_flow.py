@@ -447,6 +447,305 @@ async def test_legacy_snapshot_with_zwj_reports_unchanged_on_check():
             assert reingest_resp.json()["reanalysis_status"] == "skipped_unchanged"
 
 
+@pytest.mark.asyncio
+async def test_permanent_snapshots_and_multiple_diff_change_reports_e2e():
+    """Verify historical snapshots persist permanently and multiple changes produce Diff Change Report #1, #2."""
+    slug = uuid.uuid4().hex[:8]
+    url = f"https://spotify-e2e-{slug}.example/terms"
+
+    v1_html = """<!DOCTYPE html>
+    <html><head><title>StreamCo Terms</title></head><body><main>
+    <h1>StreamCo Terms of Service</h1>
+    <p>Effective Date: January 1, 2026.</p>
+    <p>Monthly subscription fee is $10 per month.</p>
+    <p>You may cancel anytime through your account settings.</p>
+    <p>Disputes are resolved in local small claims court.</p>
+    </main></body></html>"""
+
+    v2_html = """<!DOCTYPE html>
+    <html><head><title>StreamCo Terms</title></head><body><main>
+    <h1>StreamCo Terms of Service</h1>
+    <p>Effective Date: June 1, 2026.</p>
+    <p>Monthly subscription fee is $12 per month.</p>
+    <p>You may cancel anytime through your account settings.</p>
+    <p>Disputes must be resolved through binding individual arbitration.</p>
+    </main></body></html>"""
+
+    v3_html = """<!DOCTYPE html>
+    <html><head><title>StreamCo Terms</title></head><body><main>
+    <h1>StreamCo Terms of Service</h1>
+    <p>Effective Date: December 1, 2026.</p>
+    <p>Monthly subscription fee is $12 per month.</p>
+    <p>You may cancel anytime through your account settings with 14 days notice.</p>
+    <p>Disputes must be resolved through binding individual arbitration.</p>
+    </main></body></html>"""
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # 1. Initial baseline (v1)
+        with patch("app.routes.policies.safe_fetch_page", return_value=(v1_html, url, 200)):
+            r1 = await client.post("/api/policies/analyze", json={"url": url})
+            assert r1.status_code == 200
+            pol_id = r1.json()["id"]
+            snp1_id = r1.json()["latest_snapshot_id"]
+            assert r1.json()["diff_reports"] == []
+
+        # 2. Unchanged recheck keeps using snp1_id and does NOT create duplicate snapshots
+        with patch("app.routes.policies.safe_fetch_page", return_value=(v1_html, url, 200)):
+            r_unchanged = await client.post(f"/api/policies/{pol_id}/check")
+            assert r_unchanged.status_code == 200
+            assert r_unchanged.json()["status"] == "unchanged"
+            assert r_unchanged.json()["new_snapshot_id"] == snp1_id
+
+            snaps_after_unchanged = await client.get(f"/api/policies/{pol_id}/snapshots")
+            assert snaps_after_unchanged.status_code == 200
+            assert len(snaps_after_unchanged.json()) == 1
+
+        # 3. First change detected (v1 -> v2) -> creates snp2_id and Diff Change Report #1
+        with patch("app.routes.policies.safe_fetch_page", return_value=(v2_html, url, 200)):
+            r_chg1 = await client.post(f"/api/policies/{pol_id}/check")
+            assert r_chg1.status_code == 200
+            assert r_chg1.json()["status"] == "changed"
+            assert r_chg1.json()["old_snapshot_id"] == snp1_id
+            snp2_id = r_chg1.json()["new_snapshot_id"]
+            assert snp2_id != snp1_id
+
+        # Unchanged recheck on v2 keeps snp2_id and Report #1 count = 1
+        with patch("app.routes.policies.safe_fetch_page", return_value=(v2_html, url, 200)):
+            r_unchanged2 = await client.post(f"/api/policies/{pol_id}/check")
+            assert r_unchanged2.status_code == 200
+            assert r_unchanged2.json()["status"] == "unchanged"
+            assert r_unchanged2.json()["new_snapshot_id"] == snp2_id
+
+        # 4. Second change detected (v2 -> v3) -> creates snp3_id and Diff Change Report #2
+        with patch("app.routes.policies.safe_fetch_page", return_value=(v3_html, url, 200)):
+            r_chg2 = await client.post(f"/api/policies/{pol_id}/check")
+            assert r_chg2.status_code == 200
+            assert r_chg2.json()["status"] == "changed"
+            assert r_chg2.json()["old_snapshot_id"] == snp2_id
+            snp3_id = r_chg2.json()["new_snapshot_id"]
+            assert snp3_id not in (snp1_id, snp2_id)
+
+        # 5. Verify all 3 historical snapshots are permanently stored and retrievable verbatim
+        snaps_resp = await client.get(f"/api/policies/{pol_id}/snapshots")
+        assert snaps_resp.status_code == 200
+        snaps_list = snaps_resp.json()
+        assert len(snaps_list) == 3
+        assert [s["version"] for s in snaps_list] == [3, 2, 1]
+        assert snaps_list[0]["id"] == snp3_id and snaps_list[0]["is_latest"] is True
+        assert snaps_list[1]["id"] == snp2_id and snaps_list[1]["is_latest"] is False
+        assert snaps_list[2]["id"] == snp1_id and snaps_list[2]["is_latest"] is False
+
+        s1_text = (await client.get(f"/api/policies/{pol_id}/snapshots/{snp1_id}")).json()["extracted_text"]
+        s2_text = (await client.get(f"/api/policies/{pol_id}/snapshots/{snp2_id}")).json()["extracted_text"]
+        s3_text = (await client.get(f"/api/policies/{pol_id}/snapshots/{snp3_id}")).json()["extracted_text"]
+        assert "$10 per month" in s1_text
+        assert "$12 per month" in s2_text and "small claims" not in s2_text
+        assert "14 days notice" in s3_text
+
+        # 6. Verify Diff Change Report #1 and #2 both persist on GET /policies/{id} and GET /policies/{id}/diffs
+        pol_resp = await client.get(f"/api/policies/{pol_id}")
+        assert pol_resp.status_code == 200
+        pol_data = pol_resp.json()
+        assert len(pol_data["diff_reports"]) == 2
+        rep1, rep2 = pol_data["diff_reports"]
+        assert rep1["report_number"] == 1
+        assert rep1["old_snapshot_id"] == snp1_id
+        assert rep1["new_snapshot_id"] == snp2_id
+        assert rep1["total_changes"] >= 2
+
+        assert rep2["report_number"] == 2
+        assert rep2["old_snapshot_id"] == snp2_id
+        assert rep2["new_snapshot_id"] == snp3_id
+        assert rep2["total_changes"] >= 1
+
+        diffs_resp = await client.get(f"/api/policies/{pol_id}/diffs")
+        assert diffs_resp.status_code == 200
+        assert len(diffs_resp.json()) == 2
+
+        # 7. Re-analyze on v3 must preserve all historical snapshots and both diff change reports
+        with patch("app.routes.policies.safe_fetch_page", return_value=(v3_html, url, 200)):
+            re_resp = await client.post(f"/api/policies/{pol_id}/reanalyze")
+            assert re_resp.status_code == 200
+            re_data = re_resp.json()
+            assert re_data["latest_snapshot_id"] == snp3_id
+            assert len(re_data["diff_reports"]) == 2
+            assert [r["report_number"] for r in re_data["diff_reports"]] == [1, 2]
+            assert len((await client.get(f"/api/policies/{pol_id}/snapshots")).json()) == 3
+
+
+@pytest.mark.asyncio
+async def test_legacy_db_structure_and_missing_old_snapshot_handled_gracefully():
+    """Verify legacy DB records with missing old snapshots, naive datetimes, and quirky change fields load cleanly."""
+    from datetime import datetime
+    from app.db.repositories import repo
+
+    slug = uuid.uuid4().hex[:8]
+    pol_id = f"pol_legacy_{slug}"
+    snap_new_id = f"snp_new_{slug}"
+    snap_missing_old_id = f"snp_missing_{slug}"
+
+    # Insert legacy records directly into repo in-memory store simulating older DB schema
+    repo._mem_policies[pol_id] = {
+        "_id": pol_id,
+        "id": pol_id,
+        "url": f"https://legacy-{slug}.example/terms",
+        "canonical_url": f"https://legacy-{slug}.example/terms",
+        "title": "Legacy Policy",
+        "status": "active",
+        "created_at": datetime(2026, 1, 1, 12, 0, 0),  # naive datetime
+        "last_checked_at": datetime(2026, 2, 1, 12, 0, 0),
+        "latest_snapshot_id": snap_new_id,
+    }
+    repo._mem_snapshots[snap_new_id] = {
+        "_id": snap_new_id,
+        "id": snap_new_id,
+        "policy_id": pol_id,
+        "checked_at": datetime(2026, 2, 1, 12, 0, 0),  # naive datetime, no immutable field
+        "content_hash": f"hash_{slug}",
+        "extracted_text": "Section 1: Updated policy text.",
+        "extractor": "http",
+        "extraction_status": "success",
+        "source_status_code": 200,
+        "title": "Legacy Policy",
+    }
+    # Change analysis pointing to a missing old snapshot + legacy empty significance/source_version/summary=None
+    ana_id = f"ana_legacy_{slug}"
+    repo._mem_analyses[ana_id] = {
+        "_id": ana_id,
+        "id": ana_id,
+        "policy_id": pol_id,
+        "analysis_type": "change",
+        "old_snapshot_id": snap_missing_old_id,
+        "new_snapshot_id": snap_new_id,
+        "summary": None,
+        "findings": [],
+        "changes": [
+            {
+                "change_id": "diff_1",
+                "change_type": "modification",
+                "old_text": "Section 1: Old policy text.",
+                "new_text": "Section 1: Updated policy text.",
+                "significance": "",
+                "source_version": "",
+            }
+        ],
+        "model_id": None,
+        "created_at": datetime(2026, 2, 1, 12, 0, 0),
+        "validation_status": "unexpected_legacy_status",
+    }
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        pol_resp = await client.get(f"/api/policies/{pol_id}")
+        assert pol_resp.status_code == 200
+        pol_data = pol_resp.json()
+        assert len(pol_data["diff_reports"]) == 1
+        rep = pol_data["diff_reports"][0]
+        assert rep["report_number"] == 1
+        assert rep["old_snapshot_id"] == snap_missing_old_id
+        assert rep["changes"][0]["significance"] == "uncertain"
+        assert rep["changes"][0]["source_version"] is None
+
+        snaps_resp = await client.get(f"/api/policies/{pol_id}/snapshots")
+        assert snaps_resp.status_code == 200
+        snaps = snaps_resp.json()
+        assert len(snaps) == 1
+        assert snaps[0]["id"] == snap_new_id
+        assert snaps[0]["version"] == 1
+
+        missing_resp = await client.get(f"/api/policies/{pol_id}/snapshots/{snap_missing_old_id}")
+        assert missing_resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_whitespace_only_and_oscillating_duplicate_snapshots_ignored_and_deduplicated():
+    """Whitespace-only diffs and oscillating duplicate snapshots (v1->v2->v1->v2) must not produce fake v3/v4 or duplicate reports."""
+    from datetime import datetime, timezone, timedelta
+    from app.db.repositories import repo
+    from app.services.normalizer import compute_content_hash
+
+    slug = uuid.uuid4().hex[:8]
+    pol_id = f"pol_dedup_{slug}"
+    t1 = "Section 1: Standard terms.\n\nSection 2: Fee is $10 monthly.\n\nSection 3: Privacy notice stays the same."
+    t2 = "Section 1: Standard terms.\n\nSection 2: Fee is $15 monthly.\n\nSection 3: Privacy notice stays the same.\n\nSection 4: Arbitration applies."
+    t2_ws = "Section 1: Standard terms.   \u200d\n\nSection 2:  Fee is $15 monthly.\n\nSection 3: Privacy notice stays the same.\nSection 4:  Arbitration applies. "
+
+    base_ts = datetime(2026, 10, 1, 12, 0, 0, tzinfo=timezone.utc)
+    s1, s2, s3, s4 = f"snp_d1_{slug}", f"snp_d2_{slug}", f"snp_d3_{slug}", f"snp_d4_{slug}"
+
+    repo._mem_policies[pol_id] = {
+        "_id": pol_id,
+        "id": pol_id,
+        "url": f"https://dedup-{slug}.example/terms",
+        "canonical_url": f"https://dedup-{slug}.example/terms",
+        "title": "Dedup Test Policy",
+        "status": "active",
+        "created_at": base_ts,
+        "last_checked_at": base_ts + timedelta(days=3),
+        "latest_snapshot_id": s4,
+    }
+    for sid, txt, offset_days in [
+        (s1, t1, 0),
+        (s2, t2, 1),
+        (s3, t1, 2),      # exact duplicate of v1
+        (s4, t2_ws, 3),   # whitespace/ZWJ duplicate of v2
+    ]:
+        repo._mem_snapshots[sid] = {
+            "_id": sid,
+            "id": sid,
+            "policy_id": pol_id,
+            "checked_at": base_ts + timedelta(days=offset_days),
+            "content_hash": compute_content_hash(txt),
+            "extracted_text": txt,
+            "extractor": "http",
+            "extraction_status": "success",
+            "source_status_code": 200,
+            "title": "Dedup Test Policy",
+        }
+
+    # Coarse legacy Report #1 + oscillating Report #2 + duplicate/ws Report #3
+    for idx, (old_id, new_id, offset_days) in enumerate([
+        (s1, s2, 1),
+        (s2, s3, 2),
+        (s3, s4, 3),
+    ], start=1):
+        aid = f"ana_d{idx}_{slug}"
+        repo._mem_analyses[aid] = {
+            "_id": aid,
+            "id": aid,
+            "policy_id": pol_id,
+            "analysis_type": "change",
+            "old_snapshot_id": old_id,
+            "new_snapshot_id": new_id,
+            "summary": f"Change #{idx}",
+            "findings": [],
+            "changes": [{"change_id": "diff_1", "change_type": "modification", "old_text": "old", "new_text": "new"}],
+            "model_id": "gemma",
+            "created_at": base_ts + timedelta(days=offset_days),
+            "validation_status": "passed",
+        }
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        snaps = (await client.get(f"/api/policies/{pol_id}/snapshots")).json()
+        assert len(snaps) == 2
+        assert [(s["version"], s["id"], s["is_latest"]) for s in snaps] == [(2, s2, True), (1, s1, False)]
+
+        diffs = (await client.get(f"/api/policies/{pol_id}/diffs")).json()
+        assert len(diffs) == 1
+        assert diffs[0]["report_number"] == 1
+        assert diffs[0]["old_snapshot_id"] == s1
+        assert diffs[0]["new_snapshot_id"] == s2
+        assert diffs[0]["total_changes"] == 2  # expanded from coarse legacy block
+
+        # Checking with whitespace-only variation or matching v1 must report unchanged without adding v3
+        ws_html = "<html><body><main><p>Section 1:   Standard terms.</p><p>Section 2: Fee is $15 monthly.</p><p>Section 3: Privacy notice stays the same.</p><p>Section 4: Arbitration applies.</p></main></body></html>"
+        with patch("app.routes.policies.safe_fetch_page", return_value=(ws_html, f"https://dedup-{slug}.example/terms", 200)):
+            chk = await client.post(f"/api/policies/{pol_id}/check")
+            assert chk.status_code == 200
+            assert chk.json()["status"] == "unchanged"
+            assert len((await client.get(f"/api/policies/{pol_id}/snapshots")).json()) == 2
+
+
+
 
 
 

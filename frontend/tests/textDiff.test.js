@@ -231,3 +231,14 @@ test('expandChangesToSeparateHunks splits coarse legacy changes into all separat
   assert.equal(expandedWithFull[0].change_id, 'diff_1');
   assert.equal(expandedWithFull[1].change_id, 'diff_2');
 });
+
+test('expandChangesToSeparateHunks returns empty without fabrication when changes are empty and snapshots missing', () => {
+  assert.deepEqual(expandChangesToSeparateHunks([], null, null), []);
+  assert.deepEqual(expandChangesToSeparateHunks([], null, 'Updated text only'), []);
+  assert.deepEqual(expandChangesToSeparateHunks([], 'Old text only', null), []);
+
+  // Does not inject 'uncertain' significance fallback tag on diff items
+  const expanded = expandChangesToSeparateHunks([], 'Line A\nOld Line B', 'Line A\nNew Line B');
+  assert.equal(expanded.length, 1);
+  assert.equal(expanded[0].significance, null);
+});

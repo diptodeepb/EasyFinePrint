@@ -2,8 +2,8 @@
   <img src="frontend/public/logo.svg" alt="EasyFinePrint Logo" width="96" height="96" />
   <h1>EasyFinePrint</h1>
   <p>
-    <strong>Public Legal Agreements Auditor</strong> — Deterministic Policy Diffing &amp; Single-Pass Clause Risk Intelligence.<br />
-    Audit public Terms of Service and Privacy Policies for arbitration traps, broad data sharing, and unilateral changes—grounded strictly in verbatim citations.
+    <strong>Public Legal Agreements Auditor</strong> - Deterministic Policy Diffing &amp; Single-Pass Clause Risk Intelligence.<br />
+    Audit public Terms of Service and Privacy Policies for arbitration traps, broad data sharing, and unilateral changes, grounded strictly in verbatim citations.
   </p>
   <p>
     <a href="https://github.com/diptodeepb/EasyFinePrint/actions/workflows/ci.yml"><img src="https://github.com/diptodeepb/EasyFinePrint/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
@@ -33,11 +33,11 @@
 
 EasyFinePrint separates deterministic evidence from probabilistic AI interpretation:
 
-- **Deterministic Facts**: `trafilatura` / `BeautifulSoup` / SPA hydration extraction, SHA-256 content hashing, exact character-for-character cache reuse, and `difflib` paragraph/line diffs.
-- **Evidence-Grounded AI**: Single-pass clause extraction via Cloudflare Workers AI (`@cf/google/gemma-4-26b-a4b-it`). Every finding requires a verbatim `exact_excerpt` verified against the source text—unsupported claims are dropped server-side.
+- **Deterministic Facts & Permanent History**: `trafilatura` / `BeautifulSoup` / SPA hydration extraction, SHA-256 and whitespace-folded hashing, permanent historical snapshots (`v1`, `v2`, ...) that ignore whitespace-only edits, chronological Diff Change Reports (`#1`, `#2`, ...), and `difflib` paragraph/word diffs.
+- **Evidence-Grounded AI**: Single-pass clause extraction via Cloudflare Workers AI (`@cf/google/gemma-4-26b-a4b-it`). Every finding requires a verbatim `exact_excerpt` verified against the source text, and unsupported claims are dropped server-side.
 - **4-Tier Ingestion**: (1) Live fetch + SPA hydration, (2) Wayback Machine archive fallback, (3) User-pasted text with immutable `user_pasted` provenance, and (4) Database baseline fallback.
 - **Zero-Cost Discovery**: Instant search across 438+ curated services (869+ policy URLs) with SSRF-safe website fallback.
-- **OWASP Top 10 (2025) & API Security Top 10 (2023)**: Hop-by-hop SSRF protection (IPv4/IPv6/tunneling), strict CSP (`script-src 'self'`), XSS URL sanitization, per-IP sliding-window rate limiting, streaming body caps, isolated `node:vm` execution, production OpenAPI hiding, and zero-PII audit logs.
+- **OWASP Top 10 (2025) & API Security Top 10 (2023)**: Hop-by-hop SSRF protection (IPv4/IPv6/tunneling/`not ip.is_global`), universal production `DELETE` disablement (`405`), HTTP method-override header rejection, strict CSP (`script-src 'self'`, production `connect-src 'self' https:`), XSS URL sanitization, per-IP sliding-window rate limiting, streaming body caps, isolated `node:vm` execution, production OpenAPI hiding, and zero-PII audit logs.
 
 ---
 
@@ -64,8 +64,10 @@ EasyFinePrint separates deterministic evidence from probabilistic AI interpretat
 | `POST`   | `/api/policies/{id}/check`                   | Checks for updates and computes paragraph diffs on change                  |
 | `POST`   | `/api/policies/{id}/reanalyze`               | Re-evaluates baseline (skips AI if text is unchanged)                      |
 | `GET`    | `/api/policies/{id}/history`                 | Lists chronological check events and snapshot transitions                  |
+| `GET`    | `/api/policies/{id}/diffs`                   | Lists chronological Diff Change Reports (`#1`, `#2`, ...) for a policy     |
+| `GET`    | `/api/policies/{id}/snapshots`               | Lists all permanently stored historical snapshots (`v1`, `v2`, ...)        |
 | `GET`    | `/api/policies/{id}/snapshots/{snapshot_id}` | Returns raw normalized snapshot text and metadata                          |
-| `DELETE` | `/api/policies/{id}`                         | Deletes a policy (`ADMIN_API_KEY` protected; disabled in prod if unset)    |
+| `DELETE` | `/api/policies/{id}` | Deletes a policy in non-production environments (universally disabled in production with `405`) |
 | `GET`    | `/api/policies/self-policies`                | Lists EasyFinePrint's own Terms of Use and Privacy Policy                  |
 | `POST`   | `/api/discovery/search`                      | Searches company policy URLs via directory + safe crawling                 |
 | `POST`   | `/api/tunnel`                                | Host-validated Sentry envelope relay (`*.sentry.io`)                       |
@@ -97,7 +99,7 @@ python3 start.py
 ## Testing & Verification
 
 ```bash
-# Backend dependency & test suite (110 passed, 1 live-model test skipped offline)
+# Backend dependency & test suite (116 passed, 1 live-model test skipped offline)
 backend/.venv/bin/pip check
 backend/.venv/bin/pytest backend/tests/ -v
 
@@ -111,10 +113,10 @@ npm --prefix frontend run build
 
 ## Vercel Deployment
 
-- **Option A (Two Projects — Recommended)**: Deploy `backend/` (`backend/vercel.json`) and `frontend/` (`frontend/vercel.json`) separately. Set `VITE_API_URL` on the frontend project; set `MONGODB_URI`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `FRONTEND_ORIGIN`, and `ENVIRONMENT=production` on the backend project.
+- **Option A (Two Projects, Recommended)**: Deploy `backend/` (`backend/vercel.json`) and `frontend/` (`frontend/vercel.json`) separately. Set `VITE_API_URL` on the frontend project; set `MONGODB_URI`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `FRONTEND_ORIGIN`, and `ENVIRONMENT=production` on the backend project.
 - **Option B (Monorepo)**: Deploy `/` using the root [`vercel.json`](vercel.json) and [`api/index.py`](api/index.py) with the same backend environment variables.
 
-_(In production, `/docs` and `/openapi.json` are hidden by default, `DELETE` requires `ADMIN_API_KEY` or fails closed with `403`, and Vercel proxy headers are auto-detected via `VERCEL=1`.)_
+_(In production, `/docs` and `/openapi.json` are hidden by default, `DELETE` is universally disabled (`405`), and Vercel proxy headers are auto-detected via `VERCEL=1`.)_
 
 ---
 

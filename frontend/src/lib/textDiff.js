@@ -618,7 +618,10 @@ export function expandChangesToSeparateHunks(changes = [], oldFullText = null, n
         explanation: b.matchedChange?.explanation || null,
         possible_implication: b.matchedChange?.possible_implication || null,
         uncertainty: b.matchedChange?.uncertainty || null,
-        significance: b.matchedChange?.significance || 'uncertain',
+        significance:
+          b.matchedChange?.significance && b.matchedChange.significance !== 'uncertain'
+            ? b.matchedChange.significance
+            : null,
       }));
     }
   }
@@ -647,7 +650,8 @@ export function expandChangesToSeparateHunks(changes = [], oldFullText = null, n
             explanation: subIdx === 0 ? chg.explanation : null,
             possible_implication: subIdx === 0 ? chg.possible_implication : null,
             uncertainty: subIdx === 0 ? chg.uncertainty : null,
-            significance: chg.significance || 'uncertain',
+            significance:
+              chg.significance && chg.significance !== 'uncertain' ? chg.significance : null,
           });
         });
         continue;

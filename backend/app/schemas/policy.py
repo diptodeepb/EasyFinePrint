@@ -88,6 +88,24 @@ class AnalysisResponse(BaseModel):
     warnings: List[str] = []
 
 
+class DiffReportResponse(BaseModel):
+    id: str
+    report_number: int
+    policy_id: str
+    old_snapshot_id: Optional[str] = None
+    new_snapshot_id: Optional[str] = None
+    summary: str = ""
+    changes: List[DiffChangeSchema] = []
+    total_changes: int = 0
+    additions: int = 0
+    removals: int = 0
+    modifications: int = 0
+    model_id: str = "unknown"
+    created_at: datetime
+    validation_status: ValidationStatus = "skipped"
+    provenance: Optional[str] = Field("live", description="Data provenance: live, archive, user_pasted, or cached_fallback")
+
+
 class PolicyResponse(BaseModel):
     id: str
     url: str
@@ -98,9 +116,25 @@ class PolicyResponse(BaseModel):
     last_checked_at: Optional[datetime] = None
     latest_snapshot_id: Optional[str] = None
     latest_analysis: Optional[AnalysisResponse] = None
+    diff_reports: List[DiffReportResponse] = []
     reanalysis_status: Optional[str] = None
     provenance: Optional[str] = Field("live", description="Data provenance: live, archive, user_pasted, or cached_fallback")
     warnings: List[str] = []
+
+
+class SnapshotSummaryResponse(BaseModel):
+    id: str
+    policy_id: str
+    version: int
+    checked_at: datetime
+    content_hash: str
+    extractor: str
+    extraction_status: str
+    source_status_code: int
+    title: Optional[str] = None
+    provenance: Optional[str] = Field("live", description="Data provenance: live, archive, user_pasted, or cached_fallback")
+    char_count: int = 0
+    is_latest: bool = False
 
 
 class SnapshotResponse(BaseModel):

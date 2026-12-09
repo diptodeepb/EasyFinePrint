@@ -62,6 +62,17 @@ def compute_content_hash(text: str) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
+def fold_whitespace(text: str) -> str:
+    """Collapse all whitespace runs (spaces, tabs, newlines) after normalization for whitespace-insensitive matching."""
+    normalized = normalize_policy_text(text or "")
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
+def compute_whitespace_insensitive_hash(text: str) -> str:
+    """Compute SHA-256 hash ignoring whitespace/line-break differences."""
+    return hashlib.sha256(fold_whitespace(text).encode("utf-8")).hexdigest()
+
+
 def canonicalize_url(url: str) -> str:
     """Normalize a URL to its canonical form for duplicate detection.
     

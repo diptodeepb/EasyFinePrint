@@ -37,6 +37,7 @@ _RE_REQUEST_ID = re.compile(r"^[a-zA-Z0-9_-]{8,64}$")
 _RE_SENTRY_HOST = re.compile(r"^(?:[a-z0-9-]+\.)*sentry\.io$")
 _RE_SENTRY_PROJECT_ID = re.compile(r"^[0-9]{1,20}$")
 _MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+_METHOD_OVERRIDE_HEADERS = ("x-http-method-override", "x-method-override", "x-http-method")
 _DOCS_PATHS = {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
 
 # Optional Sentry error monitoring with strict zero-PII redaction
@@ -161,6 +162,8 @@ def _resolve_body_limit(path: str) -> int:
 
 
 def _resolve_rate_limit_tier(method: str, path: str) -> str:
+    if method == "DELETE":
+        return "delete"
     if method == "POST":
         if path in ("/api/policies/analyze", "/api/policies/analyze-self") or path.endswith("/reanalyze"):
             return "analyze"
@@ -275,10 +278,39 @@ async def security_hardening_middleware(request: Request, call_next):
     method = request.method.upper()
 
     try:
-        # 1. Reject unsafe legacy HTTP methods (TRACE / TRACK)
+        # 1. Reject unsafe legacy HTTP methods (TRACE / TRACK), method-override headers, and DELETE in production
         if method in ("TRACE", "TRACK"):
             log_security_event("unsafe_http_method_blocked", severity="WARNING", detail=f"Blocked {method}", request=request)
             resp = JSONResponse(status_code=405, content={"detail": "Method not allowed."})
+            _apply_security_headers(resp, path, request_id)
+            return resp
+
+        if any(request.headers.get(h) for h in _METHOD_OVERRIDE_HEADERS):
+            log_security_event(
+                "http_method_override_blocked",
+                severity="WARNING",
+                detail="Blocked request containing HTTP method override header.",
+                request=request,
+            )
+            resp = JSONResponse(
+                status_code=405,
+                content={"detail": "HTTP method override headers are not permitted."},
+            )
+            _apply_security_headers(resp, path, request_id)
+            return resp
+
+        if method == "DELETE" and settings.is_production():
+            log_security_event(
+                "delete_method_blocked_in_production",
+                severity="WARNING",
+                detail="Blocked DELETE request: DELETE method is universally disabled in production.",
+                request=request,
+            )
+            resp = JSONResponse(
+                status_code=405,
+                content={"detail": "DELETE method is disabled in production."},
+                headers={"Allow": "GET, POST, HEAD, OPTIONS"},
+            )
             _apply_security_headers(resp, path, request_id)
             return resp
 
@@ -357,12 +389,18 @@ async def security_hardening_middleware(request: Request, call_next):
 
 # Pure ASGI body size limiter wraps inner app; CORSMiddleware wraps outermost so 403/413/429 still carry CORS headers
 app.add_middleware(BodySizeLimitMiddleware)
+_CORS_ALLOW_METHODS = (
+    ["GET", "POST", "PUT", "PATCH", "OPTIONS", "HEAD"]
+    if settings.is_production()
+    else ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]
+)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
     allow_origin_regex=settings.allowed_origin_regex or None,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+    allow_methods=_CORS_ALLOW_METHODS,
     allow_headers=["Content-Type", "Accept", "Authorization", "X-Admin-Key", "X-Request-ID", "X-Requested-With"],
     expose_headers=["X-Request-ID", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset", "Retry-After", "X-API-Version"],
     max_age=86400,

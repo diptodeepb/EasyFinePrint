@@ -18,6 +18,13 @@ import re
 
 _ALLOWED_PROVENANCE = {"live", "archive", "user_pasted", "cached_fallback", "self"}
 _ALLOWED_POLICY_UPDATE_FIELDS = {"title", "status", "provenance", "latest_snapshot_id", "last_checked_at"}
+_MIN_UTC = datetime.min.replace(tzinfo=timezone.utc)
+
+
+def _utc_sort_key(dt: Any) -> datetime:
+    if isinstance(dt, datetime):
+        return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    return _MIN_UTC
 
 
 def _sanitize_string_id(val: Any, field_name: str = "id") -> str:
@@ -63,9 +70,13 @@ class PolicyRepository:
 
     # --- Policies ---
     async def get_policy_by_url(self, url: str) -> Optional[dict]:
+        if not isinstance(url, str) or "\x00" in url:
+            return None
         clean = url.strip()
+        if not clean or len(clean) > 2048:
+            return None
         alt = clean[:-1] if clean.endswith("/") else clean + "/"
-        candidates = list({clean, alt})
+        candidates = list({str(clean), str(alt)})
         if await self._use_mongo():
             doc = await get_db()["policies"].find_one({
                 "$or": [
@@ -126,7 +137,7 @@ class PolicyRepository:
             return items
         items = sorted(
             list(self._mem_policies.values()),
-            key=lambda x: x.get("last_checked_at") or x.get("created_at") or datetime.min,
+            key=lambda x: _utc_sort_key(x.get("last_checked_at") or x.get("created_at")),
             reverse=True,
         )
         return [_normalize_doc(x) for x in items[:safe_limit]]
@@ -206,7 +217,7 @@ class PolicyRepository:
         # In-memory fallback
         raw_items = sorted(
             list(self._mem_policies.values()),
-            key=lambda x: x.get("last_checked_at") or x.get("created_at") or datetime.min,
+            key=lambda x: _utc_sort_key(x.get("last_checked_at") or x.get("created_at")),
             reverse=True,
         )[:safe_limit]
 
@@ -216,7 +227,7 @@ class PolicyRepository:
             if not pid:
                 continue
             curr = latest_analyses_map.get(pid)
-            if curr is None or a.get("created_at", datetime.min) > curr.get("created_at", datetime.min):
+            if curr is None or _utc_sort_key(a.get("created_at")) > _utc_sort_key(curr.get("created_at")):
                 latest_analyses_map[pid] = a
 
         items = []
@@ -313,21 +324,25 @@ class PolicyRepository:
         provenance: str = "live",
         warnings: Optional[List[str]] = None,
     ) -> dict:
+        clean_policy_id = _sanitize_string_id(policy_id, "policy_id")
+        clean_hash = _sanitize_string_id(content_hash, "content_hash")
+        safe_provenance = provenance if provenance in _ALLOWED_PROVENANCE else "live"
         now = datetime.now(timezone.utc)
         snap_id = f"snp_{uuid.uuid4().hex[:12]}"
         doc = {
             "_id": snap_id,
             "id": snap_id,
-            "policy_id": policy_id,
+            "policy_id": clean_policy_id,
             "checked_at": now,
-            "content_hash": content_hash,
+            "content_hash": clean_hash,
             "extracted_text": extracted_text,
             "extractor": extractor,
             "extraction_status": extraction_status,
             "source_status_code": source_status_code,
             "title": title,
-            "provenance": provenance,
+            "provenance": safe_provenance,
             "warnings": warnings or [],
+            "immutable": True,
         }
         if await self._use_mongo():
             await get_db()["snapshots"].insert_one(doc)
@@ -335,12 +350,30 @@ class PolicyRepository:
             self._mem_snapshots[snap_id] = dict(doc)
 
         # Update latest_snapshot_id on policy
-        await self.update_policy(policy_id, {
+        await self.update_policy(clean_policy_id, {
             "latest_snapshot_id": snap_id,
             "last_checked_at": now,
             "title": title,
         })
-        return doc
+        return _normalize_doc(doc)
+
+    async def ensure_snapshot_persisted(self, snapshot_doc: dict) -> Optional[dict]:
+        """Verify an older snapshot record is permanently persisted before storing a newer version."""
+        if not snapshot_doc or not snapshot_doc.get("id"):
+            return None
+        snap_id = _sanitize_string_id(snapshot_doc["id"], "snapshot_id")
+        existing = await self.get_snapshot_by_id(snap_id)
+        if existing:
+            return existing
+        doc = dict(snapshot_doc)
+        doc["_id"] = snap_id
+        doc["id"] = snap_id
+        doc["immutable"] = True
+        if await self._use_mongo():
+            await get_db()["snapshots"].insert_one(doc)
+        else:
+            self._mem_snapshots[snap_id] = doc
+        return _normalize_doc(doc)
 
     async def get_snapshot_by_id(self, snapshot_id: str) -> Optional[dict]:
         clean_id = _sanitize_string_id(snapshot_id, "snapshot_id")
@@ -352,16 +385,17 @@ class PolicyRepository:
         s = self._mem_snapshots.get(clean_id)
         return _normalize_doc(s)
 
-    async def list_snapshots_for_policy(self, policy_id: str) -> List[dict]:
+    async def list_snapshots_for_policy(self, policy_id: str, ascending: bool = False) -> List[dict]:
         clean_id = _sanitize_string_id(policy_id, "policy_id")
+        sort_dir = 1 if ascending else -1
         if await self._use_mongo():
-            cursor = get_db()["snapshots"].find({"policy_id": {"$eq": clean_id}}).sort("checked_at", -1)
+            cursor = get_db()["snapshots"].find({"policy_id": {"$eq": clean_id}}).sort("checked_at", sort_dir)
             items = []
             async for doc in cursor:
                 items.append(_normalize_doc(doc))
             return items
         items = [s for s in self._mem_snapshots.values() if s.get("policy_id") == clean_id]
-        items.sort(key=lambda x: x.get("checked_at", datetime.min), reverse=True)
+        items.sort(key=lambda x: _utc_sort_key(x.get("checked_at")), reverse=not ascending)
         return [_normalize_doc(x) for x in items]
 
     async def get_latest_snapshot_for_policy(self, policy_id: str) -> Optional[dict]:
@@ -403,15 +437,19 @@ class PolicyRepository:
         provenance: str = "live",
         warnings: Optional[List[str]] = None,
     ) -> dict:
+        clean_policy_id = _sanitize_string_id(policy_id, "policy_id")
+        clean_new_snap = _sanitize_string_id(new_snapshot_id, "new_snapshot_id")
+        clean_old_snap = _sanitize_string_id(old_snapshot_id, "old_snapshot_id") if old_snapshot_id else None
+        safe_provenance = provenance if provenance in _ALLOWED_PROVENANCE else "live"
         now = datetime.now(timezone.utc)
         ana_id = f"ana_{uuid.uuid4().hex[:12]}"
         doc = {
             "_id": ana_id,
             "id": ana_id,
-            "policy_id": policy_id,
+            "policy_id": clean_policy_id,
             "analysis_type": analysis_type,
-            "old_snapshot_id": old_snapshot_id,
-            "new_snapshot_id": new_snapshot_id,
+            "old_snapshot_id": clean_old_snap,
+            "new_snapshot_id": clean_new_snap,
             "summary": summary,
             "risk_score": risk_score,
             "risk_level": risk_level,
@@ -420,7 +458,7 @@ class PolicyRepository:
             "model_id": model_id,
             "created_at": now,
             "validation_status": validation_status,
-            "provenance": provenance,
+            "provenance": safe_provenance,
             "warnings": warnings or [],
         }
         if await self._use_mongo():
@@ -437,8 +475,29 @@ class PolicyRepository:
         matches = [a for a in self._mem_analyses.values() if a.get("policy_id") == clean_id]
         if not matches:
             return None
-        matches.sort(key=lambda x: x.get("created_at", datetime.min), reverse=True)
+        matches.sort(key=lambda x: _utc_sort_key(x.get("created_at")), reverse=True)
         return _normalize_doc(matches[0])
+
+    async def list_change_analyses_for_policy(self, policy_id: str) -> List[dict]:
+        """List all historical change diff analyses for a policy in chronological order (#1, #2, ...)."""
+        clean_id = _sanitize_string_id(policy_id, "policy_id")
+        if await self._use_mongo():
+            cursor = (
+                get_db()["analyses"]
+                .find({"policy_id": {"$eq": clean_id}, "analysis_type": {"$eq": "change"}})
+                .sort("created_at", 1)
+            )
+            items = []
+            async for doc in cursor:
+                items.append(_normalize_doc(doc))
+            return items
+        matches = [
+            a
+            for a in self._mem_analyses.values()
+            if a.get("policy_id") == clean_id and a.get("analysis_type") == "change"
+        ]
+        matches.sort(key=lambda x: _utc_sort_key(x.get("created_at")))
+        return [_normalize_doc(a) for a in matches]
 
     # --- Check Events ---
     async def record_check_event(
@@ -483,7 +542,7 @@ class PolicyRepository:
                 items.append(_normalize_doc(doc))
             return items
         items = [e for e in self._mem_check_events.values() if e.get("policy_id") == clean_id]
-        items.sort(key=lambda x: x.get("checked_at", datetime.min), reverse=True)
+        items.sort(key=lambda x: _utc_sort_key(x.get("checked_at")), reverse=True)
         return [_normalize_doc(x) for x in items[:safe_limit]]
 
     async def clear_all_data(self) -> dict:
