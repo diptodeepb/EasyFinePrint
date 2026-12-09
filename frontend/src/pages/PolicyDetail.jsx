@@ -17,6 +17,7 @@ import {
 import { api } from '../lib/api';
 import { formatLocalDate } from '../lib/dateUtils';
 import { getSafeHref } from '../lib/safeUrl';
+import { expandChangesToSeparateHunks } from '../lib/textDiff';
 import FindingCard from '../components/FindingCard';
 import DiffViewer from '../components/DiffViewer';
 import VersionHistory from '../components/VersionHistory';
@@ -33,6 +34,13 @@ export default function PolicyDetail() {
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzingSeconds, setAnalyzingSeconds] = useState(0);
   const [rawSnapshotText, setRawSnapshotText] = useState('');
+  const [fullSourceState, setFullSourceState] = useState({
+    key: null,
+    oldText: null,
+    newText: null,
+    loading: false,
+    error: '',
+  });
   const [error, setError] = useState('');
   const [loadedId, setLoadedId] = useState(null);
 
@@ -151,11 +159,119 @@ export default function PolicyDetail() {
     }
   };
 
+  const analysis = policy?.latest_analysis;
+  const latestSnapshotId = policy?.latest_snapshot_id || null;
+  const oldDiffSnapshotId = analysis?.old_snapshot_id || null;
+  const newDiffSnapshotId = analysis?.new_snapshot_id || latestSnapshotId || null;
+  const fullSourceKey = oldDiffSnapshotId
+    ? `${id}:${oldDiffSnapshotId}:${newDiffSnapshotId || ''}`
+    : null;
+
+  const fullSourceInFlightRef = React.useRef(null);
+
+  const fetchFullSourcePair = useCallback(async () => {
+    if (!id || !oldDiffSnapshotId || !fullSourceKey) return null;
+    const needSeparateNew = Boolean(newDiffSnapshotId && newDiffSnapshotId !== latestSnapshotId);
+    const [oldSnap, newSnap] = await Promise.all([
+      api.getSnapshot(id, oldDiffSnapshotId),
+      needSeparateNew ? api.getSnapshot(id, newDiffSnapshotId) : Promise.resolve(null),
+    ]);
+    return {
+      key: fullSourceKey,
+      oldText: oldSnap?.extracted_text ?? '',
+      newText: needSeparateNew ? (newSnap?.extracted_text ?? '') : rawSnapshotText,
+      loading: false,
+      error: '',
+    };
+  }, [id, oldDiffSnapshotId, newDiffSnapshotId, latestSnapshotId, fullSourceKey, rawSnapshotText]);
+
+  const loadComparisonSnapshots = useCallback(async () => {
+    if (!fullSourceKey || fullSourceInFlightRef.current === fullSourceKey) return;
+    if (
+      fullSourceState.key === fullSourceKey &&
+      fullSourceState.oldText !== null &&
+      fullSourceState.newText !== null
+    ) {
+      return;
+    }
+
+    fullSourceInFlightRef.current = fullSourceKey;
+    setFullSourceState({
+      key: fullSourceKey,
+      oldText: null,
+      newText: null,
+      loading: true,
+      error: '',
+    });
+
+    try {
+      const nextState = await fetchFullSourcePair();
+      if (nextState) {
+        setFullSourceState(nextState);
+      }
+    } catch (err) {
+      setFullSourceState({
+        key: fullSourceKey,
+        oldText: null,
+        newText: null,
+        loading: false,
+        error: err.message || 'Failed to load full version snapshots.',
+      });
+    } finally {
+      if (fullSourceInFlightRef.current === fullSourceKey) {
+        fullSourceInFlightRef.current = null;
+      }
+    }
+  }, [
+    fullSourceKey,
+    fullSourceState.key,
+    fullSourceState.oldText,
+    fullSourceState.newText,
+    fetchFullSourcePair,
+  ]);
+
+  useEffect(() => {
+    if (activeTab !== 'diff' || !fullSourceKey) return;
+    if (fullSourceState.key === fullSourceKey) return;
+
+    let active = true;
+    const syncFullSource = async () => {
+      try {
+        const nextState = await fetchFullSourcePair();
+        if (active && nextState) {
+          setFullSourceState(nextState);
+        }
+      } catch (err) {
+        if (active) {
+          setFullSourceState({
+            key: fullSourceKey,
+            oldText: null,
+            newText: null,
+            loading: false,
+            error: err.message || 'Failed to load full version snapshots.',
+          });
+        }
+      }
+    };
+    syncFullSource();
+    return () => {
+      active = false;
+    };
+  }, [activeTab, fullSourceKey, fullSourceState.key, fetchFullSourcePair]);
+
+  const rawChanges = analysis?.changes;
+  const loadedOldText = fullSourceState.key === fullSourceKey ? fullSourceState.oldText : null;
+  const loadedNewText = fullSourceState.key === fullSourceKey ? fullSourceState.newText : null;
+  const separateDiffCount = React.useMemo(
+    () => expandChangesToSeparateHunks(rawChanges || [], loadedOldText, loadedNewText).length,
+    [rawChanges, loadedOldText, loadedNewText],
+  );
+
   if (loading || loadedId !== id) {
     return (
       <div className="max-w-5xl mx-auto px-4 py-20 text-center space-y-2 font-mono">
         <Loader2 className="w-6 h-6 animate-spin text-[#5c5549] dark:text-zinc-400 mx-auto" />
-        <p className="text-xs text-[#78716c] dark:text-zinc-500">Retrieving policy snapshot &amp; version delta...</p>
+        <p className="text-xs text-[#78716c] dark:text-zinc-500">Loading policy snapshot &amp; recent changes...</p>
       </div>
     );
   }
@@ -176,7 +292,6 @@ export default function PolicyDetail() {
     );
   }
 
-  const analysis = policy.latest_analysis;
   const findings = analysis?.findings || [];
   const changes = analysis?.changes || [];
   const isFallback = analysis?.model_id === 'deterministic-fallback';
@@ -391,7 +506,7 @@ export default function PolicyDetail() {
         {analysis && (
           <div className="p-4 rounded-xl bg-[#faf5ec] dark:bg-zinc-950/80 card-3d-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex flex-col sm:flex-row sm:items-center gap-4 flex-1">
-              <div className="flex items-center justify-between sm:justify-start gap-3">
+              <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2 sm:gap-3">
               {(() => {
                 const riskLevel =
                   (analysis.risk_level || '').toLowerCase() ||
@@ -407,7 +522,7 @@ export default function PolicyDetail() {
 
                 return (
                   <>
-                    <div className="flex flex-col">
+                    <div className="flex flex-col min-w-0">
                       <span className="text-[10px] font-mono uppercase text-[#78716c] dark:text-zinc-500 font-semibold tracking-wider">
                         Consumer Risk Score
                       </span>
@@ -440,9 +555,9 @@ export default function PolicyDetail() {
                     </div>
 
                     {/* Mobile badge indicator */}
-                    <div className="sm:hidden">
+                    <div className="sm:hidden shrink-0">
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold uppercase tracking-wider ${
+                        className={`inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded text-[10px] font-mono font-semibold uppercase tracking-wider ${
                           riskLevel === 'high'
                             ? 'bg-rose-500/10 dark:bg-rose-950/60 border border-rose-500/30 dark:border-rose-800 text-rose-800 dark:text-rose-300'
                             : riskLevel === 'elevated'
@@ -482,7 +597,7 @@ export default function PolicyDetail() {
                   <>
                     <div className="hidden sm:flex items-center gap-2">
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold uppercase tracking-wider ${
+                        className={`inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded text-[10px] font-mono font-semibold uppercase tracking-wider ${
                           riskLevel === 'high'
                             ? 'bg-rose-500/10 dark:bg-rose-950/60 border border-rose-500/30 dark:border-rose-800 text-rose-800 dark:text-rose-300'
                             : riskLevel === 'elevated'
@@ -605,7 +720,7 @@ export default function PolicyDetail() {
               : 'text-[#5c5549] hover:text-[#1c1917] hover:bg-[#ded6c6]/60 dark:text-zinc-400 dark:hover:text-zinc-200 dark:hover:bg-zinc-900 dark:active:bg-zinc-800 transition-colors'
           }`}
         >
-          Diffs ({changes.length})
+          Diffs ({separateDiffCount})
         </button>
 
         <button
@@ -673,8 +788,18 @@ export default function PolicyDetail() {
       {/* Tab 2: Diff & Changes */}
       {activeTab === 'diff' && (
         <DiffViewer
+          key={id}
           changes={changes}
           analysisSummary={analysis?.analysis_type === 'change' ? analysis?.summary : ''}
+          oldFullText={fullSourceState.key === fullSourceKey ? fullSourceState.oldText : null}
+          newFullText={fullSourceState.key === fullSourceKey ? fullSourceState.newText : null}
+          oldSnapshotId={oldDiffSnapshotId}
+          newSnapshotId={newDiffSnapshotId}
+          fullSourceLoading={Boolean(
+            fullSourceKey && (fullSourceState.key !== fullSourceKey || fullSourceState.loading),
+          )}
+          fullSourceError={fullSourceState.key === fullSourceKey ? fullSourceState.error : ''}
+          onRequestFullSource={loadComparisonSnapshots}
         />
       )}
 

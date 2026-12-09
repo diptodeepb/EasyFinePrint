@@ -40,7 +40,7 @@ const {
   unlockBodyScroll,
   resetLockedScrollTop,
   _getLockCountForTest,
-} = await import('./scrollLock.js');
+} = await import('../src/lib/scrollLock.js');
 
 test('scrollLock - locks both html and body and restores exact scroll position', () => {
   scrollCalls.length = 0;

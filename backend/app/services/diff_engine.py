@@ -10,9 +10,10 @@ from app.services.normalizer import normalize_policy_text, compute_content_hash
 
 
 def split_into_paragraphs(text: str) -> List[str]:
-    """Split text into non-empty logical paragraphs."""
-    raw_paras = text.split("\n\n")
-    return [p.strip() for p in raw_paras if p.strip()]
+    """Split text into non-empty logical paragraphs/lines."""
+    if not text:
+        return []
+    return [line.strip() for line in text.splitlines() if line.strip()]
 
 
 def compute_policy_diff(old_text: str, new_text: str) -> Dict[str, Any]:
@@ -55,8 +56,8 @@ def compute_policy_diff(old_text: str, new_text: str) -> Dict[str, Any]:
         if tag == "equal":
             continue
 
-        old_chunk = "\n\n".join(old_paras[i1:i2]) if i1 < i2 else ""
-        new_chunk = "\n\n".join(new_paras[j1:j2]) if j1 < j2 else ""
+        old_chunk = "\n".join(old_paras[i1:i2]) if i1 < i2 else ""
+        new_chunk = "\n".join(new_paras[j1:j2]) if j1 < j2 else ""
 
         if tag == "replace":
             change_type = "modification"

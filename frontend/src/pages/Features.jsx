@@ -37,15 +37,22 @@ export default function Features() {
       <header className="space-y-3 border-b border-[#d5cbba] dark:border-zinc-800/80 pb-6">
         <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-[#f5eedf] dark:bg-zinc-900 border border-[#b5a994] dark:border-[var(--edge-card)] text-[10px] sm:text-[11px] font-mono text-[#5c5549] dark:text-zinc-400 badge-3d">
           <Layers className="w-3.5 h-3.5 text-[#5c5549] dark:text-zinc-400 shrink-0" />
-          <span>Platform Architecture &amp; Capabilities</span>
+          <span>How EasyFinePrint Works</span>
         </div>
         <h1 className="text-xl sm:text-3xl md:text-4xl font-semibold tracking-tight text-[#1c1917] dark:text-zinc-100">
-          Auditing Capabilities &amp; System Guarantees
+          Features &amp; Technical Guarantees
+          <a
+            href="#technical-guarantees-note"
+            aria-label="See technical guarantees disclaimer"
+            className="text-rose-600 dark:text-rose-400 align-super text-sm sm:text-base ml-0.5 hover:opacity-80 transition-opacity"
+          >
+            *
+          </a>
         </h1>
         <p className="text-xs sm:text-sm md:text-base text-[#5c5549] dark:text-zinc-400 max-w-3xl leading-relaxed">
-          EasyFinePrint is an automated legal agreement monitor designed to detect
-          hidden consumer liabilities, track word-for-word policy revisions, and anchor
-          every risk assessment in strict verbatim source quotations.
+          EasyFinePrint watches Terms of Service and Privacy Policies for risky clauses
+          and silent edits. Every finding is backed by exact quotes from the document itself,
+          and every revision is tracked word by word.
         </p>
       </header>
 
@@ -53,10 +60,10 @@ export default function Features() {
       <section className="space-y-3.5 sm:space-y-4">
         <div>
           <h2 className="text-sm sm:text-base md:text-lg font-semibold text-[#1c1917] dark:text-zinc-200 tracking-tight flex items-center gap-2">
-            <span>Core Auditing Pillars</span>
+            <span>Core Capabilities</span>
           </h2>
           <p className="text-xs text-[#5c5549] dark:text-zinc-500">
-            Three foundational verification guarantees governing every policy audit
+            What EasyFinePrint checks and how every result is verified
           </p>
         </div>
 
@@ -73,14 +80,14 @@ export default function Features() {
                     Clause Risk Auditing
                   </h3>
                   <p className="text-[11px] sm:text-xs text-[#78716c] dark:text-zinc-500 font-mono mt-0.5">
-                    Calibrated severity scoring
+                    Severity-weighted scoring
                   </p>
                 </div>
               </div>
               <p className="text-xs text-[#5c5549] dark:text-zinc-400 leading-relaxed">
-                Systematically scans terms and privacy documents for binding arbitration,
-                class-action waivers, unilateral modification rights, data telemetry expansions,
-                and sweeping liability disclaimers with calibrated severity tiers.
+                Scans terms and privacy policies for clauses that affect user rights, such as
+                forced arbitration, class-action waivers, unilateral rule changes, broad data
+                sharing, and liability caps, and scores overall risk from 0 to 100.
               </p>
             </div>
 
@@ -95,7 +102,7 @@ export default function Features() {
               </li>
               <li className="flex items-center gap-2 leading-tight">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#78716c] dark:text-zinc-500 shrink-0" />
-                <span>Third-Party Data Telemetry</span>
+                <span>Broad Data Sharing</span>
               </li>
             </ul>
           </div>
@@ -112,29 +119,29 @@ export default function Features() {
                     Verbatim Source Citations
                   </h3>
                   <p className="text-[11px] sm:text-xs text-[#78716c] dark:text-zinc-500 font-mono mt-0.5">
-                    Zero hallucination guarantee
+                    Every finding tied to exact text
                   </p>
                 </div>
               </div>
               <p className="text-xs text-[#5c5549] dark:text-zinc-400 leading-relaxed">
-                Every flagged risk is anchored to an exact, unedited quotation verified directly
-                against the ingested document. If a quoted phrase does not exist character-for-character
-                in the source text, the finding is automatically purged.
+                Every flagged issue must include an exact quote from the policy. Before anything
+                reaches the UI, the server checks each quote against the saved snapshot and
+                drops any claim that doesn&apos;t exist in the text.
               </p>
             </div>
 
             <ul className="space-y-2 sm:space-y-1.5 pt-3 border-t border-[#d5cbba]/60 dark:border-zinc-800/60 text-[11px] font-mono text-[#5c5549] dark:text-zinc-400">
               <li className="flex items-center gap-2 leading-tight">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#78716c] dark:text-zinc-500 shrink-0" />
-                <span>Exact Character Matching</span>
+                <span>Exact Quote Verification</span>
               </li>
               <li className="flex items-center gap-2 leading-tight">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#78716c] dark:text-zinc-500 shrink-0" />
-                <span>Interactive Quote Anchoring</span>
+                <span>Expandable Source Excerpts</span>
               </li>
               <li className="flex items-center gap-2 leading-tight">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#78716c] dark:text-zinc-500 shrink-0" />
-                <span>Automated Finding Pruning</span>
+                <span>Unsupported Claims Dropped</span>
               </li>
             </ul>
           </div>
@@ -151,29 +158,29 @@ export default function Features() {
                     Revision &amp; Change Tracking
                   </h3>
                   <p className="text-[11px] sm:text-xs text-[#78716c] dark:text-zinc-500 font-mono mt-0.5">
-                    Deterministic Myers sequence diff
+                    Deterministic Myers diffing
                   </p>
                 </div>
               </div>
               <p className="text-xs text-[#5c5549] dark:text-zinc-400 leading-relaxed">
-                Stores immutable baseline snapshots over time. Whenever agreements are updated,
-                the engine highlights word-for-word insertions and deletions alongside semantic
-                explanations of legal implications.
+                Keeps immutable snapshots of each policy over time. When a policy changes,
+                you can review separate change blocks or switch to a full-source view with
+                word-and-character highlights and plain-English summaries.
               </p>
             </div>
 
             <ul className="space-y-2 sm:space-y-1.5 pt-3 border-t border-[#d5cbba]/60 dark:border-zinc-800/60 text-[11px] font-mono text-[#5c5549] dark:text-zinc-400">
               <li className="flex items-center gap-2 leading-tight">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#78716c] dark:text-zinc-500 shrink-0" />
-                <span>Word-for-Word Visual Diff</span>
+                <span>Word &amp; Character Highlights</span>
               </li>
               <li className="flex items-center gap-2 leading-tight">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#78716c] dark:text-zinc-500 shrink-0" />
-                <span>Immutable Version History</span>
+                <span>Side-by-Side &amp; Unified Views</span>
               </li>
               <li className="flex items-center gap-2 leading-tight">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#78716c] dark:text-zinc-500 shrink-0" />
-                <span>Automated Semantic Deltas</span>
+                <span>Plain-English Change Summaries</span>
               </li>
             </ul>
           </div>
@@ -184,10 +191,10 @@ export default function Features() {
       <section className="space-y-3.5 sm:space-y-4 pt-2 sm:pt-4">
         <div>
           <h2 className="text-sm sm:text-base md:text-lg font-semibold text-[#1c1917] dark:text-zinc-200 tracking-tight flex items-center gap-2">
-            <span>4-Tier Ingestion &amp; Diff Pipeline</span>
+            <span>4-Tier Policy Retrieval</span>
           </h2>
           <p className="text-xs text-[#5c5549] dark:text-zinc-500">
-            Multi-stage retrieval hierarchy for continuous document ingestion across network barriers
+            How EasyFinePrint fetches agreements even when websites block automated scrapers
           </p>
         </div>
 
@@ -203,13 +210,14 @@ export default function Features() {
                   Tier 1: Live Fetch &amp; SPA Hydration
                 </h3>
                 <span className="text-[11px] font-mono text-[#78716c] dark:text-zinc-500 block">
-                  Direct Outbound HTTP &amp; Client State Extraction
+                  Direct HTTP &amp; client state extraction
                 </span>
               </div>
             </div>
             <p className="text-xs text-[#5c5549] dark:text-zinc-400 leading-relaxed">
-              Fetches agreements directly with desktop Chrome profiles and multi-hop SSRF validation.
-              Recursively extracts DOM content and client JSON hydration state (Next.js __NEXT_DATA__, Redux, Vue).
+              Fetches the page directly while running SSRF checks on every redirect. Extracts
+              readable text from standard HTML pages as well as client-rendered apps using
+              Next.js <code className="font-mono">__NEXT_DATA__</code>, Redux, or Vue state.
             </p>
           </div>
 
@@ -221,16 +229,17 @@ export default function Features() {
               </div>
               <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-semibold text-[#1c1917] dark:text-zinc-100">
-                  Tier 2: Wayback Machine Archive Fallback
+                  Tier 2: Wayback Machine Fallback
                 </h3>
                 <span className="text-[11px] font-mono text-[#78716c] dark:text-zinc-500 block">
-                  Public Archive Availability API Integration
+                  Public Internet Archive lookup
                 </span>
               </div>
             </div>
             <p className="text-xs text-[#5c5549] dark:text-zinc-400 leading-relaxed">
-              When origin servers return 403, 429, or bot challenges (&lt;100 characters), the engine queries
-              the Internet Archive for the latest verified public snapshot, stripping archive navigation toolbars.
+              If a site blocks live requests with a 403, 429, or bot check (&lt;100 characters),
+              EasyFinePrint looks up the newest public snapshot on the Internet Archive and strips
+              out archive toolbars before analyzing.
             </p>
           </div>
 
@@ -242,16 +251,17 @@ export default function Features() {
               </div>
               <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-semibold text-[#1c1917] dark:text-zinc-100">
-                  Tier 3: User-Provided Document Ingestion
+                  Tier 3: Manual Text Paste
                 </h3>
                 <span className="text-[11px] font-mono text-[#78716c] dark:text-zinc-500 block">
-                  Manual Text Ingestion with Provenance Stamping
+                  Direct submission with provenance tags
                 </span>
               </div>
             </div>
             <p className="text-xs text-[#5c5549] dark:text-zinc-400 leading-relaxed">
-              Accepts direct text paste for policies behind authentication or corporate intranets. Enforces strict input bounds
-              (URL ≤2,048 chars, title ≤200 chars, body ≤500,000 chars), canonical deduplication against system policies, and immutable provenance stamping.
+              Lets you paste policy text directly for pages behind logins or strict firewalls.
+              Enforces size bounds (URL ≤2,048 chars, title ≤200 chars, body ≤500,000 chars),
+              prevents duplicate system records, and marks the entry as user-provided.
             </p>
           </div>
 
@@ -263,16 +273,17 @@ export default function Features() {
               </div>
               <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-semibold text-[#1c1917] dark:text-zinc-100">
-                  Tier 4: Zero-Drift Baseline Database Cache
+                  Tier 4: Baseline Snapshot Cache
                 </h3>
                 <span className="text-[11px] font-mono text-[#78716c] dark:text-zinc-500 block">
-                  Deterministic Database Snapshot Fallback
+                  Safe fallback during site downtime
                 </span>
               </div>
             </div>
             <p className="text-xs text-[#5c5549] dark:text-zinc-400 leading-relaxed">
-              If an external server experiences downtime during a check, the engine serves the verified
-              database baseline, preserving historical evaluations without destructive overwrites or false diffs.
+              If both live fetching and archive lookups fail during a check, your last verified
+              snapshot stays untouched, so temporary outages never overwrite history or trigger
+              false diffs.
             </p>
           </div>
         </div>
@@ -282,10 +293,10 @@ export default function Features() {
       <section className="space-y-3.5 sm:space-y-4 pt-2 sm:pt-4">
         <div>
           <h2 className="text-sm sm:text-base md:text-lg font-semibold text-[#1c1917] dark:text-zinc-200 tracking-tight flex items-center gap-2">
-            <span>Engineering Architecture</span>
+            <span>Under the Hood</span>
           </h2>
           <p className="text-xs text-[#5c5549] dark:text-zinc-500">
-            Resilient pipeline infrastructure powering automated policy ingestion
+            AI inference, security controls, discovery, and extraction internals
           </p>
         </div>
 
@@ -301,14 +312,15 @@ export default function Features() {
                   Single-Pass Gemma 4 Inference
                 </h3>
                 <span className="text-[11px] font-mono text-[#78716c] dark:text-zinc-500 block">
-                  Edge Cloudflare Workers AI with fallback resilience
+                  Cloudflare Workers AI with rule-based fallback
                 </span>
               </div>
             </div>
             <p className="text-xs text-[#5c5549] dark:text-zinc-400 leading-relaxed">
-              Runs single-pass JSON inference against Google Gemma 4 (26B IT) at edge nodes.
-              Extracts clause category, severity level, plain-language risk explanations, and exact verbatim quotations
-              in under 25 seconds. If unavailable, falls back gracefully to a deterministic local rule engine.
+              Evaluates policies in one pass using Google Gemma 4 (26B) to extract clause
+              categories, severity, plain-English explanations, and verbatim quotes. If AI
+              credentials aren&apos;t configured or hit rate limits, deterministic hashing and
+              diffing continue without interruption.
             </p>
           </div>
 
@@ -323,14 +335,15 @@ export default function Features() {
                   OWASP Top 10 &amp; API Hardening
                 </h3>
                 <span className="text-[11px] font-mono text-[#78716c] dark:text-zinc-500 block">
-                  End-to-end SSRF, XSS, CSP &amp; rate-limit defense
+                  SSRF, XSS, CSP &amp; rate-limit protections
                 </span>
               </div>
             </div>
             <p className="text-xs text-[#5c5549] dark:text-zinc-400 leading-relaxed">
-              Enforces OWASP Top 10 (2025) and API Security Top 10 (2023) controls: hop-by-hop SSRF
-              validation blocking private/metadata/IPv6-tunneled ranges, strict Content Security Policy,
-              XSS URL sanitization, sliding-window rate limits, streaming body caps, and anonymized audit logs.
+              Follows OWASP Top 10 (2025) and API Security Top 10 (2023) guidelines: hop-by-hop
+              SSRF checks blocking private, metadata, and IPv6-tunneled addresses, strict Content
+              Security Policy, URL sanitization, sliding-window rate limits, body size caps, and
+              anonymized audit logs.
             </p>
           </div>
 
@@ -342,18 +355,17 @@ export default function Features() {
               </div>
               <div className="min-w-0 flex-1">
                 <h3 className="text-sm font-semibold text-[#1c1917] dark:text-zinc-100">
-                  Curated Directory Discovery
+                  Company Policy Discovery
                 </h3>
                 <span className="text-[11px] font-mono text-[#78716c] dark:text-zinc-500 block">
-                  438+ authoritative services with dynamic web fallback
+                  438+ curated services with live site fallback
                 </span>
               </div>
             </div>
             <p className="text-xs text-[#5c5549] dark:text-zinc-400 leading-relaxed">
-              Provides instant lookup across 438+ popular platforms, AI labs, programming languages, VPNs,
-              streaming services, fintechs, and developer tools with zero API keys or external costs. For
-              unlisted companies, an auto-discovery pipeline crawls known policy paths and search engine
-              endpoints with realistic progression timers and modal pagination.
+              Searches a built-in directory of 438+ platforms (covering AI tools, cloud providers,
+              developer tools, streaming, fintech, and VPNs) without external API keys. For unlisted
+              companies, it safely checks common legal routes and homepage footer links.
             </p>
           </div>
 
@@ -368,14 +380,14 @@ export default function Features() {
                   Client Hydration &amp; Sandboxed VM
                 </h3>
                 <span className="text-[11px] font-mono text-[#78716c] dark:text-zinc-500 block">
-                  Next.js, Redux, Nuxt state extraction
+                  Next.js, Redux &amp; isolated Node.js evaluation
                 </span>
               </div>
             </div>
             <p className="text-xs text-[#5c5549] dark:text-zinc-400 leading-relaxed">
-              Extracts cleanly across traditional web articles and modern Single-Page Applications
-              (React, Next.js, Redux, Vue) by recursively parsing client-side JSON hydration state
-              and isolated Node.js VM evaluation with code-generation restrictions and stripped secrets.
+              Reads both traditional web pages and JavaScript-heavy SPAs (React, Next.js, Redux,
+              Vue) by inspecting client hydration payloads or running page scripts inside a
+              locked-down Node.js VM with code generation disabled and environment secrets stripped.
             </p>
           </div>
         </div>
@@ -384,7 +396,7 @@ export default function Features() {
       {/* CTA Section */}
       <section className="rounded-xl p-5 sm:p-8 bg-[#f5eedf] dark:bg-zinc-950 card-3d text-center space-y-3.5 sm:space-y-4">
         <h2 className="text-base sm:text-xl font-semibold text-[#1c1917] dark:text-zinc-100">
-          Ready to audit a legal agreement?
+          Want to check a policy?
         </h2>
         <p className="text-xs sm:text-sm text-[#5c5549] dark:text-zinc-400 max-w-xl mx-auto leading-relaxed">
           Paste any public Terms of Use or Privacy Policy URL on the dashboard, or pick
@@ -400,6 +412,17 @@ export default function Features() {
           </Link>
         </div>
       </section>
+
+      {/* Footnote Disclaimer */}
+      <p
+        id="technical-guarantees-note"
+        className="text-[10px] sm:text-[11px] font-mono text-[#78716c] dark:text-zinc-500 text-center max-w-2xl mx-auto leading-relaxed pt-1"
+      >
+        <span className="text-rose-600 dark:text-rose-400 font-semibold mr-1">*</span>
+        &ldquo;Technical guarantees&rdquo; describe how the software checks quotes, hashes, and diffs, not
+        legal advice, uptime commitments, or an error-free warranty. All findings and scores are
+        informational only.
+      </p>
     </div>
   );
 }

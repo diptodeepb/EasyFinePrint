@@ -19,7 +19,7 @@ const {
   getCooldownRemaining,
   startRefreshCooldown,
   fetchPoliciesWithCache,
-} = await import("./policiesCache.js");
+} = await import("../src/lib/policiesCache.js");
 
 test("session cache - set and retrieve policies", () => {
   storage.clear();
