@@ -16,6 +16,7 @@ const {
   setCachedPolicies,
   isCacheStale,
   invalidatePoliciesCache,
+  clearPoliciesCache,
   getCooldownRemaining,
   startRefreshCooldown,
   fetchPoliciesWithCache,
@@ -72,5 +73,28 @@ test("fetchPoliciesWithCache - returns cached data without calling api when fres
   const data = await fetchPoliciesWithCache({ force: false });
   assert.equal(data.length, 1);
   assert.equal(data[0].title, "Cached Title");
+});
+
+test("session cache - rejects tampered URL or snapshot ID payloads from storage", () => {
+  storage.clear();
+  clearPoliciesCache();
+  globalThis.sessionStorage.setItem(
+    "efp_policies_session_cache_v1",
+    JSON.stringify({
+      data: [{ id: "pol_safe123", url: "javascript:alert(1)", title: "Tampered" }],
+      timestamp: Date.now(),
+    }),
+  );
+  assert.equal(getCachedPolicies(), null);
+
+  clearPoliciesCache();
+  globalThis.sessionStorage.setItem(
+    "efp_policies_session_cache_v1",
+    JSON.stringify({
+      data: [{ id: "pol_safe123", url: "https://example.com/terms", latest_snapshot_id: "../bad" }],
+      timestamp: Date.now(),
+    }),
+  );
+  assert.equal(getCachedPolicies(), null);
 });
 

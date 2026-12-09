@@ -6,7 +6,7 @@ and groups adjacent edits into auditable additions, removals, and modifications.
 from __future__ import annotations
 import difflib
 from typing import List, Dict, Any
-from app.services.normalizer import normalize_policy_text, compute_content_hash
+from app.services.normalizer import normalize_policy_text, compute_content_hash, fold_whitespace
 
 
 def split_into_paragraphs(text: str) -> List[str]:
@@ -19,6 +19,7 @@ def split_into_paragraphs(text: str) -> List[str]:
 def compute_policy_diff(old_text: str, new_text: str) -> Dict[str, Any]:
     """
     Compute paragraph-level deterministic diff between two policy versions.
+    Ignores pure whitespace, blank-line, and zero-width formatting differences.
     Returns structured change items and statistical summary.
     """
     norm_old = normalize_policy_text(old_text)
@@ -27,7 +28,7 @@ def compute_policy_diff(old_text: str, new_text: str) -> Dict[str, Any]:
     old_hash = compute_content_hash(norm_old)
     new_hash = compute_content_hash(norm_new)
 
-    if old_hash == new_hash:
+    if old_hash == new_hash or fold_whitespace(norm_old) == fold_whitespace(norm_new):
         return {
             "has_changes": False,
             "old_hash": old_hash,
@@ -58,6 +59,10 @@ def compute_policy_diff(old_text: str, new_text: str) -> Dict[str, Any]:
 
         old_chunk = "\n".join(old_paras[i1:i2]) if i1 < i2 else ""
         new_chunk = "\n".join(new_paras[j1:j2]) if j1 < j2 else ""
+
+        # Ignore pure whitespace/line-wrap rearrangements inside a changed block
+        if fold_whitespace(old_chunk) == fold_whitespace(new_chunk):
+            continue
 
         if tag == "replace":
             change_type = "modification"

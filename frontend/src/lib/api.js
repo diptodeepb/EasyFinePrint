@@ -122,6 +122,12 @@ export const api = {
       `/api/policies/${assertSafeId(policyId, 'policy ID')}/snapshots/${assertSafeId(snapshotId, 'snapshot ID')}`,
     ),
 
+  listSnapshots: (policyId) =>
+    fetchJson(`/api/policies/${assertSafeId(policyId, 'policy ID')}/snapshots`),
+
+  listDiffReports: (policyId) =>
+    fetchJson(`/api/policies/${assertSafeId(policyId, 'policy ID')}/diffs`),
+
   reanalyzePolicy: (policyId) =>
     fetchJson(`/api/policies/${assertSafeId(policyId, 'policy ID')}/reanalyze`, {
       method: 'POST',

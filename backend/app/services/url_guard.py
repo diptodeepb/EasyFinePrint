@@ -91,6 +91,9 @@ def is_ip_allowed(ip_str: str) -> Tuple[bool, str]:
                 return False, reason_srv
             return is_ip_allowed(str(client_ip))
 
+    if not ip.is_global:
+        return False, f"Non-globally-reachable address blocked ({ip_str})"
+
     return True, "OK"
 
 

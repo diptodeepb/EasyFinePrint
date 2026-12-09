@@ -1,7 +1,7 @@
 """Input/Output Sanitization Helpers (OWASP A05:2025, A10:2025, API10:2023)."""
 from __future__ import annotations
 import re
-from typing import Any
+from typing import Any, Optional
 
 # Strip ASCII control characters except tab, LF, CR (or strip all if allow_newlines=False)
 _RE_CTRL_KEEP_NL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")

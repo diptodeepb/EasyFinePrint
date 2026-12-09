@@ -107,3 +107,12 @@ def test_diff_single_newline_document_produces_separate_diffs():
     assert "$15" in diff["changes"][0]["new_text"]
     assert diff["changes"][1]["change_type"] == "addition"
     assert "arbitration" in diff["changes"][1]["new_text"]
+
+
+def test_whitespace_only_changes_do_not_trigger_diff():
+    """Pure whitespace, indentation, or line-wrap rearrangements must not trigger a diff."""
+    t1 = "Clause 1: Standard terms apply.\n\nClause 2: Contact support@acme.test."
+    t2 = "Clause 1:   Standard terms apply.   Clause 2:\tContact  support@acme.test."
+    diff = compute_policy_diff(t1, t2)
+    assert diff["has_changes"] is False
+    assert diff["summary"]["total_changes"] == 0

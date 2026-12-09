@@ -17,7 +17,7 @@ An attacker inputs a URL targeting internal network services, cloud metadata end
    - URL length is capped at 2,048 characters to prevent buffer and parser abuse.
 2. **DNS & IP Resolution Guard**:
    - All hostnames are resolved via `socket.getaddrinfo` for both IPv4 and IPv6 before issuing an HTTP request.
-   - Any address in loopback (`127.0.0.0/8`, `::1`), private RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), link-local (`169.254.0.0/16`, `fe80::/10`), unique local (`fc00::/7`), carrier-grade NAT (`100.64.0.0/10`), or multicast ranges is blocked.
+   - Any address in loopback (`127.0.0.0/8`, `::1`), private RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), link-local (`169.254.0.0/16`, `fe80::/10`), unique local (`fc00::/7`), carrier-grade NAT (`100.64.0.0/10`), multicast, IPv6 tunneling (`sixtofour`, `teredo`, `site_local`, `ipv4_mapped`), or non-global IANA special-purpose ranges (`not ip.is_global`) is blocked.
    - Explicit cloud metadata endpoints (`169.254.169.254`, `fd00:ec2::254`, `metadata.google.internal`) are blocked.
 3. **Hop-by-Hop Redirect Validation**:
    - Automatic HTTP redirect following is disabled in `httpx`.
@@ -43,6 +43,7 @@ A malicious website hosts a Terms of Service containing adversarial instructions
    - Fabricated claims without source support are dropped by `validator.py`.
 3. **Separation of Facts and Interpretation**:
    - Text diffs, hashes, and character-for-character comparisons are computed purely by deterministic Python code (`difflib`, `hashlib`), immune to prompt manipulation.
+   - Whitespace-folded hashing and historical snapshot deduplication prevent cosmetic formatting churn or oscillating document fetches from polluting snapshot history or fabricating diff reports; missing legacy snapshots trigger explicit fallback notices instead of synthetic comparisons.
 
 ---
 
@@ -102,9 +103,10 @@ Global security headers middleware injects protective headers into every HTTP re
 - `X-Frame-Options: DENY` (prevents clickjacking via iframes).
 - `X-Content-Type-Options: nosniff` (prevents MIME confusion attacks).
 - `Referrer-Policy: strict-origin-when-cross-origin` (prevents URL leakage).
-- `Strict-Transport-Security: max-age=31536000; includeSubDomains` (enforces HTTPS).
-- `Content-Security-Policy: default-src 'self'; ...` (sandboxes scripts, styles, and network connections).
-- `Permissions-Policy: camera=(), microphone=(), geolocation=()` (disables unused device APIs).
+- `Strict-Transport-Security: max-age=31536000; includeSubDomains; preload` (enforces HTTPS).
+- `Content-Security-Policy: default-src 'self'; script-src 'self'; connect-src 'self' https:; ...` (strict SPA CSP on Vercel deployments and `default-src 'none'` on API responses).
+- `Cross-Origin-Opener-Policy: same-origin` and `X-Permitted-Cross-Domain-Policies: none` (cross-origin process and plugin isolation).
+- `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()` (disables unused device APIs).
 
 ---
 
@@ -183,17 +185,19 @@ A malicious or careless actor uses the direct text paste ingestion pipeline to s
 ## 10. OWASP Top 10 (2025) & OWASP API Security Top 10 (2023) Production Control Matrix
 
 ### 10.1 OWASP Top 10:2025 Coverage
-- **A01:2025 (Broken Access Control)**:
-  - `DELETE /api/policies/{policy_id}` enforces `require_admin_access` (constant-time `hmac.compare_digest` against `ADMIN_API_KEY`; fail-closed `403` in `production` when unconfigured).
+- **A01:2025 (Broken Access Control, including SSRF)**:
+  - `DELETE` is universally disabled (`405 Method Not Allowed`) in production (`ENVIRONMENT=production` or `VERCEL_ENV=production`) at middleware, CORS preflight, and `require_admin_access` regardless of `ADMIN_API_KEY`. In non-production environments, `DELETE /api/policies/{policy_id}` enforces `require_admin_access` (constant-time `hmac.compare_digest` against configured `ADMIN_API_KEY`).
+  - HTTP method-override headers (`X-HTTP-Method-Override`, `X-Method-Override`, `X-HTTP-Method`) are rejected with `405` to prevent verb-tunneling bypasses.
+  - SSRF defenses (absorbed into A01:2025) validate IPv4/IPv6/tunneling/non-global (`not ip.is_global`) targets with `follow_redirects=False` and hop-by-hop DNS revalidation.
   - Scoped CORS regex (`^https://easyfineprint(?:-[a-zA-Z0-9-]+)*\.vercel\.app$`) and explicit allowed headers (no `*`).
   - Mutating `/api/*` endpoints enforce `Origin` and `Sec-Fetch-Site` CSRF/cross-site guards.
   - `get_self_policy` validates exact domain/subdomain allowlists instead of substring matching.
 - **A02:2025 (Security Misconfiguration)**:
-  - Interactive Swagger/ReDoc/OpenAPI routes (`/docs`, `/redoc`, `/openapi.json`) are disabled when `ENVIRONMENT=production` (unless `ENABLE_API_DOCS=true`).
-  - Both backend (`main.py`) and frontend (`frontend/vercel.json`) enforce `Content-Security-Policy` (without `'unsafe-inline'` scripts; theme bootstrap extracted to `/theme-init.js`), `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy: same-origin`, `Referrer-Policy`, and `Permissions-Policy`.
-  - Unsafe HTTP methods (`TRACE`, `TRACK`) are rejected with HTTP 405.
+  - Interactive Swagger/ReDoc/OpenAPI routes (`/docs`, `/redoc`, `/openapi.json`) are disabled when `ENVIRONMENT=production` or `VERCEL_ENV=production` (unless `ENABLE_API_DOCS=true`).
+  - Both backend (`main.py`) and frontend (`frontend/vercel.json`, root `vercel.json`) enforce `Content-Security-Policy` (`script-src 'self'`, production `connect-src 'self' https:`), `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy: same-origin`, `Referrer-Policy`, and `Permissions-Policy`.
+  - Unsafe HTTP methods (`TRACE`, `TRACK`) and method-override headers are rejected with HTTP 405.
 - **A03:2025 (Software Supply Chain Failures)**:
-  - Child Node.js processes (`extractor.py`) run with a minimal stripped `env` (`PATH`, `LANG` only — zero inherited secrets), `--disallow-code-generation-from-strings`, and `--max-old-space-size=64`.
+  - Child Node.js processes (`extractor.py`) run with a minimal stripped `env` (`PATH`, `LANG` only, zero inherited secrets), `--disallow-code-generation-from-strings`, and `--max-old-space-size=64`.
   - CI enforces `pip check`, `npm ci` lockfile determinism, `oxlint`, unit tests, and production bundling.
 - **A04:2025 (Cryptographic Failures)**:
   - HSTS preload enabled; TLS certificate verification (`verify=True`) enforced on all outbound `httpx` clients; constant-time `hmac.compare_digest` for key checks; SHA-256 content hashing; upstream error responses sanitized to avoid leaking credentials or account IDs.
@@ -208,19 +212,19 @@ A malicious or careless actor uses the direct text paste ingestion pipeline to s
 - **A07:2025 (Authentication Failures)**:
   - Brute-force rate limiting (`admin_auth` tier) and audit logging on missing/invalid `X-Admin-Key` / Bearer credentials; zero PII/credential persistence in client storage.
 - **A08:2025 (Software or Data Integrity Failures)**:
-  - `policiesCache.js` validates `sessionStorage` payloads against strict schema/ID checks before hydrating React state; `repositories.py` restricts `provenance` to an audited enum and whitelists mutable policy fields.
+  - `policiesCache.js` validates `sessionStorage` payloads against strict schema, `getSafeHref` URL checks, and `isSafeIdentifier` ID/snapshot checks before hydrating React state or storing cache entries; `repositories.py` enforces `_ALLOWED_PROVENANCE` across `create_policy`, `create_snapshot`, and `create_analysis`, strips `_id`, and whitelists mutable policy fields; `reanalyze_policy` preserves historical provenance and warnings across unchanged and re-evaluated flows.
 - **A09:2025 (Security Logging and Alerting Failures)**:
   - `X-Request-ID` correlation middleware and structured JSON `SECURITY_EVENT` audit logs (`audit_logger.py`) with automatic secret redaction and hashed IP references (`ip_<sha256_prefix>`).
 - **A10:2025 (Mishandling of Exceptional Conditions)**:
   - Fail-closed exception handling in `url_guard.py`, `ErrorBoundary.jsx` hiding internal JS error details in production builds, sanitized exception messages in `policies.py` and `gemma.py`, and elimination of undefined-variable edge cases during exact-match and self-policy rechecks.
 
 ### 10.2 OWASP API Security Top 10:2023 Coverage
-- **API1:2023 (BOLA) / API5:2023 (BFLA)**: Strict regex path constraints on all `{policy_id}` / `{snapshot_id}` routes and `require_admin_access` on `DELETE /api/policies/{policy_id}`.
+- **API1:2023 (BOLA) / API5:2023 (BFLA)**: Strict regex path constraints on all `{policy_id}` / `{snapshot_id}` routes (`/diffs`, `/snapshots`, `/snapshots/{snapshot_id}`), cross-policy ownership checks ensuring snapshots belong to `{policy_id}`, universal `DELETE` disablement (`405`) in production, and `require_admin_access` on non-production deletes.
 - **API2:2023 (Broken Authentication)**: Constant-time `hmac.compare_digest` verification, `WWW-Authenticate: Bearer` challenges, and `admin_auth` rate limiting.
 - **API3:2023 (BOPLA)**: `ConfigDict(extra="forbid")` on all request Pydantic models to block mass assignment; explicit `response_model` schemas on all endpoints and `_id` stripping in `_normalize_doc` to prevent excessive data exposure.
 - **API4:2023 (Unrestricted Resource Consumption)**: Streaming ASGI body limits (10 MB default, 256 KB `/api/tunnel`, 64 KB `/api/discovery/search`), 5 MB outbound fetch cap, bounded discovery cache (`MAX_CACHE_ENTRIES=500`, `CACHE_TTL_SECONDS=900`), and per-IP sliding-window rate limiting with `Retry-After` & `X-RateLimit-*` headers.
-- **API6:2023 (Unrestricted Access to Sensitive Business Flows)**: Dedicated rate-limit tiers for `analyze`, `check`, `discovery`, and `tunnel` plus 30s frontend manual-refresh cooldown.
-- **API7:2023 (SSRF)**: Zero `follow_redirects=True` across the entire backend (`extractor.py`, `discovery.py`, `fetch_wayback_snapshot`, Node fetch fallback, and `/api/tunnel`), hop-by-hop DNS/IP revalidation, IPv6 tunneling (`sixtofour`, `teredo`, `ipv4_mapped`, `site_local`) blocking, and literal-IP validation in `validate_url`.
+- **API6:2023 (Unrestricted Access to Sensitive Business Flows)**: Dedicated rate-limit tiers for `analyze`, `check`, `discovery`, `tunnel`, `delete`, and `admin_auth` plus 30s frontend manual-refresh cooldown.
+- **API7:2023 (SSRF)**: Zero `follow_redirects=True` across the entire backend (`extractor.py`, `discovery.py`, `fetch_wayback_snapshot`, Node fetch fallback, and `/api/tunnel`), hop-by-hop DNS/IP revalidation, `not ip.is_global` special-purpose blocking, IPv6 tunneling (`sixtofour`, `teredo`, `ipv4_mapped`, `site_local`) blocking, and literal-IP validation in `validate_url`.
 - **API8:2023 (Security Misconfiguration)**: Tightened CORS, `Cache-Control: no-store` on `/api/*`, production OpenAPI disablement, strict `Content-Security-Policy`, and `X-API-Version`.
 - **API9:2023 (Improper Inventory Management)**: Full endpoint inventory in `README.md`, `X-API-Version: 1.0.0`, and production disablement of `/docs`, `/redoc`, and `/openapi.json`.
 - **API10:2023 (Unsafe Consumption of APIs)**: Bounded/sanitized Cloudflare AI outputs, `archive.org` host allowlist for Wayback snapshots, strict numeric `project_id` (`^[0-9]{1,20}$`) & `https://*.sentry.io` validation on `/api/tunnel` with `follow_redirects=False`.

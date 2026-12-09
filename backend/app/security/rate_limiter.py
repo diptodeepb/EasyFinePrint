@@ -26,6 +26,7 @@ RATE_LIMIT_TIERS: Dict[str, Tuple[int, int]] = {
     "check": (30, 60),         # Live fetch + diffing
     "discovery": (30, 60),     # Directory + live crawling
     "tunnel": (60, 60),        # Sentry envelope relay
+    "delete": (20, 60),        # Administrative deletion requests
     "admin_auth": (10, 60),    # Failed admin auth brute-force protection
     "read": (180, 60),         # Standard GET endpoints
 }

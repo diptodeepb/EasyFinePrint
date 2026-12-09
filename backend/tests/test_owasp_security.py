@@ -53,17 +53,49 @@ async def test_delete_requires_admin_key_when_configured(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_delete_fails_closed_in_production_without_admin_key(monkeypatch):
-    """Verify destructive DELETE fails closed (403) in production if ADMIN_API_KEY is unset."""
+async def test_delete_universally_disabled_in_production_even_with_admin_key(monkeypatch):
+    """Verify destructive DELETE is universally disabled (405) in production, even when ADMIN_API_KEY is valid."""
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         create_resp = await client.post("/api/policies/analyze-self", json={"policy_type": "privacy"})
         pol_id = create_resp.json()["id"]
 
         monkeypatch.setattr(settings, "environment", "production")
-        monkeypatch.setattr(settings, "admin_api_key", "")
+        monkeypatch.setattr(settings, "admin_api_key", "super-secret-admin-key-12345")
 
-        resp = await client.delete(f"/api/policies/{pol_id}")
-        assert resp.status_code == 403
+        # 1. Without key -> 405
+        resp_no_key = await client.delete(f"/api/policies/{pol_id}")
+        assert resp_no_key.status_code == 405
+
+        # 2. Even with valid X-Admin-Key -> 405
+        resp_admin_hdr = await client.delete(
+            f"/api/policies/{pol_id}",
+            headers={"X-Admin-Key": "super-secret-admin-key-12345"},
+        )
+        assert resp_admin_hdr.status_code == 405
+
+        # 3. Even with valid Bearer token -> 405
+        resp_bearer = await client.delete(
+            f"/api/policies/{pol_id}",
+            headers={"Authorization": "Bearer super-secret-admin-key-12345"},
+        )
+        assert resp_bearer.status_code == 405
+
+        # 4. Arbitrary path DELETE -> 405
+        resp_any_path = await client.delete("/api/health")
+        assert resp_any_path.status_code == 405
+
+        # 5. Also blocked when VERCEL_ENV=production even if ENVIRONMENT=development
+        monkeypatch.setattr(settings, "environment", "development")
+        monkeypatch.setenv("VERCEL_ENV", "production")
+        resp_vercel_prod = await client.delete(
+            f"/api/policies/{pol_id}",
+            headers={"X-Admin-Key": "super-secret-admin-key-12345"},
+        )
+        assert resp_vercel_prod.status_code == 405
+
+        # Verify policy remained intact
+        get_resp = await client.get(f"/api/policies/{pol_id}")
+        assert get_resp.status_code == 200
 
 
 @pytest.mark.asyncio
@@ -161,6 +193,11 @@ async def test_production_hides_openapi_docs_and_sets_security_headers(monkeypat
         # TRACE method rejected
         trace_resp = await client.request("TRACE", "/api/health")
         assert trace_resp.status_code == 405
+
+        # HTTP Method-Override headers rejected (OWASP REST Security Cheat Sheet)
+        for ov_hdr in ("X-HTTP-Method-Override", "X-Method-Override", "X-HTTP-Method"):
+            ov_resp = await client.post("/api/discovery/search", json={"query": "GitHub"}, headers={ov_hdr: "DELETE"})
+            assert ov_resp.status_code == 405
 
 
 # =====================================================================
@@ -337,8 +374,16 @@ async def test_discovery_query_cache_is_bounded():
 # =====================================================================
 
 def test_url_guard_blocks_ipv6_tunneling_and_trailing_dots():
-    """Verify IPv6 6to4, Teredo, site-local, 0.0.0.0, and trailing-dot localhost are blocked."""
-    for bad_ip in ("2002:7f00:0001::", "2001:0000:4136:e378:8000:63bf:3fff:fdd2", "fec0::1", "0.0.0.0", "::"):
+    """Verify IPv6 6to4, Teredo, site-local, non-global special-purpose IPs, 0.0.0.0, and trailing-dot localhost are blocked."""
+    for bad_ip in (
+        "2002:7f00:0001::",
+        "2001:0000:4136:e378:8000:63bf:3fff:fdd2",
+        "fec0::1",
+        "0.0.0.0",
+        "::",
+        "198.18.0.1",
+        "2001:db8::1",
+    ):
         allowed, _ = is_ip_allowed(bad_ip)
         assert not allowed, f"Expected {bad_ip} to be blocked"
 
@@ -461,10 +506,11 @@ def test_vercel_proxy_ip_extraction_prevents_spoofing(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_vercel_production_end_to_end_public_workflow(monkeypatch):
-    """Simulate full Vercel production runtime (ENVIRONMENT=production, VERCEL=1) across all public operations."""
+    """Simulate full Vercel production runtime (ENVIRONMENT=production, VERCEL=1, VERCEL_ENV=production) across all public operations."""
     monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("VERCEL_ENV", "production")
     monkeypatch.setattr(settings, "environment", "production")
-    monkeypatch.setattr(settings, "admin_api_key", "")
+    monkeypatch.setattr(settings, "admin_api_key", "prod-key-should-not-unlock-delete")
 
     prod_headers = {
         "Origin": "https://easyfineprint.vercel.app",
@@ -521,7 +567,84 @@ async def test_vercel_production_end_to_end_public_workflow(monkeypatch):
         snap = await client.get(f"/api/policies/{pol_id}/snapshots/{snap_id}", headers=prod_headers)
         assert snap.status_code == 200
 
-        # 6. Destructive DELETE remains safely disabled (403) when ADMIN_API_KEY is unset
-        del_resp = await client.delete(f"/api/policies/{pol_id}", headers=prod_headers)
-        assert del_resp.status_code == 403
+        # 6. Historical diffs, snapshots, self-policies, and change detection work under production headers
+        diffs = await client.get(f"/api/policies/{pol_id}/diffs", headers=prod_headers)
+        assert diffs.status_code == 200
+        snaps = await client.get(f"/api/policies/{pol_id}/snapshots", headers=prod_headers)
+        assert snaps.status_code == 200 and len(snaps.json()) == 1
+        self_list = await client.get("/api/policies/self-policies", headers=prod_headers)
+        assert self_list.status_code == 200 and len(self_list.json()) == 2
+        self_analyze = await client.post("/api/policies/analyze-self", json={"policy_type": "privacy"}, headers=prod_headers)
+        assert self_analyze.status_code == 200 and self_analyze.json()["provenance"] == "self"
+
+        # 7. Destructive DELETE is universally disabled (405) in production even with valid ADMIN_API_KEY
+        del_resp = await client.delete(
+            f"/api/policies/{pol_id}",
+            headers={**prod_headers, "X-Admin-Key": "prod-key-should-not-unlock-delete"},
+        )
+        assert del_resp.status_code == 405
+
+        # 8. OpenAPI docs remain hidden in production
+        docs_resp = await client.get("/docs", headers=prod_headers)
+        assert docs_resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_historical_diffs_and_snapshots_enforce_bola_and_id_constraints():
+    """Verify API1:2023 BOLA & A05:2025 ID validation on /diffs, /snapshots, and /snapshots/{snapshot_id}."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        res_a = await client.post("/api/policies/analyze-self", json={"policy_type": "terms"})
+        res_b = await client.post("/api/policies/analyze-self", json={"policy_type": "privacy"})
+        assert res_a.status_code == 200 and res_b.status_code == 200
+        pol_a = res_a.json()["id"]
+        snap_b = res_b.json()["latest_snapshot_id"]
+
+        # Cross-policy snapshot access must return 404 (prevents BOLA enumeration across policies)
+        cross = await client.get(f"/api/policies/{pol_a}/snapshots/{snap_b}")
+        assert cross.status_code == 404
+
+        # Invalid/injection path parameters rejected with 422 on all new endpoints
+        for bad_path in (
+            "/api/policies/invalid$id/diffs",
+            "/api/policies/invalid$id/snapshots",
+            f"/api/policies/{pol_a}/snapshots/bad$snap",
+        ):
+            r = await client.get(bad_path)
+            assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_reanalyze_preserves_user_pasted_provenance_and_repo_strips_internal_ids():
+    """Verify A08:2025 / API3:2023 provenance integrity on reanalyze and _id stripping in repository writes."""
+    pasted = (
+        "Example Service Terms of Use. Disputes are resolved by binding individual arbitration "
+        "and continued use constitutes acceptance of unilateral updates to this agreement."
+    )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        create_resp = await client.post(
+            "/api/policies/analyze",
+            json={"url": "https://provenance-check.example/terms", "raw_text": pasted},
+        )
+        assert create_resp.status_code == 200
+        pol_id = create_resp.json()["id"]
+        assert create_resp.json()["provenance"] == "user_pasted"
+
+        with patch("app.routes.policies.safe_fetch_page", side_effect=RuntimeError("offline")):
+            reanalyze_resp = await client.post(f"/api/policies/{pol_id}/reanalyze")
+        assert reanalyze_resp.status_code == 200
+        assert reanalyze_resp.json()["provenance"] == "user_pasted"
+
+    # Repository create_snapshot must coerce invalid provenance and strip raw _id
+    snap = await repo.create_snapshot(
+        policy_id=pol_id,
+        content_hash="abc12345",
+        extracted_text=pasted,
+        extractor="user_pasted",
+        extraction_status="success",
+        source_status_code=200,
+        title="Test Snap",
+        provenance="forged_admin_provenance",
+    )
+    assert "_id" not in snap
+    assert snap["provenance"] == "live"
 

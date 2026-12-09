@@ -204,6 +204,7 @@ export default function DiffViewer({
   newSnapshotId = null,
   fullSourceLoading = false,
   fullSourceError = '',
+  fullSourceUnavailableReason = '',
   onRequestFullSource = null,
 }) {
   const isMobile = useIsMobile();
@@ -245,7 +246,8 @@ export default function DiffViewer({
   });
 
   const canViewFullSource = Boolean(
-    oldSnapshotId || (oldFullText !== null && newFullText !== null),
+    !fullSourceUnavailableReason &&
+      ((oldSnapshotId && newSnapshotId) || (oldFullText !== null && newFullText !== null)),
   );
 
   const handleToggleFullSource = (e) => {
@@ -387,9 +389,11 @@ export default function DiffViewer({
             {/* View full source checkmark */}
             <label
               title={
-                canViewFullSource
+                fullSourceUnavailableReason
+                  ? fullSourceUnavailableReason
+                  : canViewFullSource
                   ? 'Show full source text at one go with changed portions highlighted'
-                  : 'Requires two policy versions to compare full source'
+                  : 'Requires both previous and updated snapshots to view full source'
               }
               className={`inline-flex items-center gap-2 text-xs font-mono select-none min-h-[36px] sm:min-h-0 py-1.5 sm:py-1 px-2.5 sm:px-2 rounded-md border transition-colors whitespace-nowrap ${
                 canViewFullSource
@@ -562,7 +566,7 @@ export default function DiffViewer({
         )
       ) : separateChanges.length === 0 ? (
         <div className="p-8 text-center rounded-xl panel card-3d text-[#78716c] dark:text-zinc-500 text-xs font-mono">
-          No version changes recorded yet. Run &ldquo;Check for Updates&rdquo; to compare against a newer policy version.
+          No individual changes were stored for this report.
         </div>
       ) : filteredChanges.length === 0 ? (
         <div className="p-8 text-center rounded-xl panel card-3d text-[#78716c] dark:text-zinc-500 text-xs font-mono">
@@ -589,7 +593,7 @@ export default function DiffViewer({
                     <ChangeTypeBadge changeType={chg.change_type} />
                   </div>
 
-                  {chg.significance && (
+                  {chg.significance && chg.significance !== 'uncertain' && (
                     <span className="text-[11px] text-[#5c5549] dark:text-zinc-400 capitalize bg-[#ece5d8] dark:bg-zinc-900 px-2 py-0.5 rounded border border-[#d5cbba] dark:border-zinc-800">
                       {chg.significance} significance
                     </span>

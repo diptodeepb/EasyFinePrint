@@ -1,4 +1,5 @@
 """Application configuration loaded from environment variables."""
+import os
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Any, Optional
@@ -54,11 +55,17 @@ class Settings(BaseSettings):
             return "https://easyfineprint.vercel.app"
         return origin or "http://localhost:5173"
 
+    def is_production(self) -> bool:
+        """Return True when running in production (ENVIRONMENT=production or VERCEL_ENV=production)."""
+        env_val = (self.environment or "").strip().lower()
+        vercel_env = os.environ.get("VERCEL_ENV", "").strip().lower()
+        return env_val == "production" or vercel_env == "production"
+
     def docs_enabled(self) -> bool:
         """Return True if interactive OpenAPI docs should be exposed."""
         if self.enable_api_docs is not None:
             return bool(self.enable_api_docs)
-        return (self.environment or "").strip().lower() != "production"
+        return not self.is_production()
 
 
 settings = Settings()
