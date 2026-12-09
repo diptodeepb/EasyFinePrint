@@ -6,15 +6,15 @@ EasyFinePrint is evaluated against an automated suite covering extraction, deter
 
 ## 1. Backend Test Summary
 
-- **Total Test Cases**: 108
-- **Passed**: 107 (100% of runnable offline tests)
+- **Total Test Cases**: 111
+- **Passed**: 110 (100% of runnable offline tests)
 - **Skipped**: 1 (`test_live_gemma_single_pass_analysis`, skipped when live Cloudflare API credentials are omitted)
 - **Dependency Integrity (`pip check`)**: 0 broken requirements
 - **Platform**: Python 3.14 on Linux (`x86_64`)
 
 Core test suites:
 - `test_owasp_security.py`: 23 tests covering `A01`–`A10:2025` and `API1`–`API10:2023` (admin key constant-time auth & fail-closed production `DELETE`, CSRF Origin/Fetch-Metadata guards, scoped CORS, production OpenAPI disablement, Tier 3 XSS/SSRF URL validation, mass assignment `extra="forbid"`, null-byte rejection, `node:vm` sandbox escape & env-stripping, prompt boundary sanitization, tunnel path-traversal & size limits, 429 sliding-window rate limiter, chunked body streaming caps, bounded discovery cache, IPv6 tunneling SSRF, redirect-disabled discovery/Wayback, `SECURITY_EVENT` audit logging, Vercel proxy IP detection, and simulated Vercel production E2E).
-- `test_cloudflare_gemma.py` (8), `test_cors.py` (5), `test_discovery.py` (12), `test_extractor.py` (8), `test_health.py` (2), `test_hybrid_pipeline.py` (9), `test_normalizer_diff.py` (6), `test_policies_flow.py` (7), `test_self_policy.py` (5), `test_tunnel.py` (6), `test_url_guard.py` (10), `test_validator.py` (6), `test_gemma_live.py` (1 skipped offline).
+- `test_cloudflare_gemma.py` (8), `test_cors.py` (5), `test_discovery.py` (12), `test_extractor.py` (8), `test_health.py` (2), `test_hybrid_pipeline.py` (9), `test_normalizer_diff.py` (8), `test_policies_flow.py` (8), `test_self_policy.py` (5), `test_tunnel.py` (6), `test_url_guard.py` (10), `test_validator.py` (6), `test_gemma_live.py` (1 skipped offline).
 
 ---
 
@@ -34,11 +34,12 @@ Core test suites:
 
 ## 3. Frontend Linting, Unit Tests & Production Build
 
-- **Linter (`oxlint`)**: 0 warnings, 0 errors across 30 files.
-- **Unit Tests (`node --test`)**: **11 passed, 0 failed**:
-  - `policiesCache.test.js` (5): session cache, SWR staleness, invalidation, and 30s refresh cooldown.
-  - `safeUrl.test.js` (4): `getSafeHref`, `isSafeHttpUrl`, `isSafeIdentifier` blocking `javascript:`, `data:`, `vbscript:`, `file:`, protocol-relative `//`, credentials, and path traversal IDs.
-  - `scrollLock.test.js` (2): desktop/mobile body scroll locking and route-change offset reset.
+- **Linter (`oxlint`)**: 0 warnings, 0 errors across 32 files.
+- **Unit Tests (`node --test`, `frontend/tests/`)**: **20 passed, 0 failed**:
+  - `frontend/tests/policiesCache.test.js` (5): session cache, SWR staleness, invalidation, and 30s refresh cooldown.
+  - `frontend/tests/safeUrl.test.js` (4): `getSafeHref`, `isSafeHttpUrl`, `isSafeIdentifier` blocking `javascript:`, `data:`, `vbscript:`, `file:`, protocol-relative `//`, credentials, and path traversal IDs.
+  - `frontend/tests/scrollLock.test.js` (2): desktop/mobile body scroll locking and route-change offset reset.
+  - `frontend/tests/textDiff.test.js` (9): word/character inline Myers diffing, line collapsing, full-source alignment, fallback handling, and splitting coarse blocks into separate diffs.
 - **Production Bundle (`vite build`)**: Verified clean production bundling (`dist/`).
 
 ---

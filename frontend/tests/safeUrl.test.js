@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { getSafeHref, isSafeHttpUrl, isSafeIdentifier } from './safeUrl.js';
+import { getSafeHref, isSafeHttpUrl, isSafeIdentifier } from '../src/lib/safeUrl.js';
 
 test('getSafeHref permits safe http/https and relative paths', () => {
   assert.equal(getSafeHref('https://example.com/terms'), 'https://example.com/terms');

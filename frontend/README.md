@@ -22,7 +22,7 @@ The client-side single page application (SPA) for **EasyFinePrint: Public Legal 
 | Route | Component | Description |
 |---|---|---|
 | `/` | `Home.jsx` | Hero search, URL ingestion form, quick samples, highlighted features, and tracked policies grid/table. |
-| `/policies/:id` | `PolicyDetail.jsx` | Full policy inspection: risk metrics card, verbatim findings, side-by-side Myers diffs, version history log, and raw text. |
+| `/policies/:id` | `PolicyDetail.jsx` | Full policy inspection: risk metrics card, verbatim findings, side-by-side (desktop) / unified (mobile) Myers diffs with full-source toggle, version history log, and raw text. |
 | `/terms` | `TermsOfUse.jsx` | Self-hosted Terms of Use with inline analyze button and canonical policy verification. |
 | `/privacy` | `PolicyDoc.jsx` | Self-hosted Privacy Policy with telemetry redaction and direct auditor analysis. |
 
@@ -32,7 +32,7 @@ The client-side single page application (SPA) for **EasyFinePrint: Public Legal 
 
 - **`UrlForm.jsx`**: Public URL input with format validation, dismissible alert banners, elapsed progress timer, and instant sample triggers.
 - **`DiscoveryModal.jsx`**: Zero-cost company legal URL lookup dialog backed by authoritative directory matching and SSRF-safe direct website inspection.
-- **`DiffViewer.jsx`**: Side-by-side and unified Myers diffing engine highlighting word-level and paragraph-level additions (emerald) and deletions (rose).
+- **`DiffViewer.jsx`**: Myers diffing viewer (`src/lib/textDiff.js`) showing separate change blocks by default with word/character-level inline highlights (emerald additions, rose removals) on neutral containers, desktop `Side by side` / `Unified` toggle, mobile unified layout, `View full source` continuous comparison mode, and floating change navigation.
 - **`FindingCard.jsx`**: Clause risk findings with risk level pills, category badges, impact descriptions, and verbatim source quotation verification.
 - **`VersionHistory.jsx`**: Chronological event timeline showing content hashes, check statuses, and snapshot diffs across revisions.
 - **`ScrollToTop.jsx`**: Router listener that resets window and document scroll position on route transitions.
@@ -65,3 +65,10 @@ Builds optimized production assets to `dist/`.
 npm run preview
 ```
 Previews the production build locally.
+
+### Lint & Unit Tests
+```bash
+npm run lint
+npm test
+```
+Runs `oxlint` and the Node.js unit test suite in `tests/` (`policiesCache.test.js`, `safeUrl.test.js`, `scrollLock.test.js`, `textDiff.test.js`).

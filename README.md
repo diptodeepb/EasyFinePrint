@@ -33,7 +33,7 @@
 
 EasyFinePrint separates deterministic evidence from probabilistic AI interpretation:
 
-- **Deterministic Facts**: `trafilatura` / `BeautifulSoup` / SPA hydration extraction, SHA-256 content hashing, exact character-for-character cache reuse, and `difflib` paragraph diffs.
+- **Deterministic Facts**: `trafilatura` / `BeautifulSoup` / SPA hydration extraction, SHA-256 content hashing, exact character-for-character cache reuse, and `difflib` paragraph/line diffs.
 - **Evidence-Grounded AI**: Single-pass clause extraction via Cloudflare Workers AI (`@cf/google/gemma-4-26b-a4b-it`). Every finding requires a verbatim `exact_excerpt` verified against the source text—unsupported claims are dropped server-side.
 - **4-Tier Ingestion**: (1) Live fetch + SPA hydration, (2) Wayback Machine archive fallback, (3) User-pasted text with immutable `user_pasted` provenance, and (4) Database baseline fallback.
 - **Zero-Cost Discovery**: Instant search across 438+ curated services (869+ policy URLs) with SSRF-safe website fallback.
@@ -97,13 +97,13 @@ python3 start.py
 ## Testing & Verification
 
 ```bash
-# Backend dependency & test suite (107 passed, 1 live-model test skipped offline)
+# Backend dependency & test suite (110 passed, 1 live-model test skipped offline)
 backend/.venv/bin/pip check
 backend/.venv/bin/pytest backend/tests/ -v
 
 # Frontend lint, unit tests, and production build
 npm --prefix frontend run lint
-node --test frontend/src/lib/policiesCache.test.js frontend/src/lib/scrollLock.test.js frontend/src/lib/safeUrl.test.js
+node --test frontend/tests/policiesCache.test.js frontend/tests/scrollLock.test.js frontend/tests/safeUrl.test.js frontend/tests/textDiff.test.js
 npm --prefix frontend run build
 ```
 

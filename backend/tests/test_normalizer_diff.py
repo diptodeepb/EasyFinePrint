@@ -79,3 +79,31 @@ def test_invisible_zero_width_chars_do_not_trigger_diff():
     diff = compute_policy_diff(clean, with_zwj)
     assert diff["has_changes"] is False
     assert diff["summary"]["total_changes"] == 0
+
+
+def test_diff_single_newline_document_produces_separate_diffs():
+    """Single-newline extracted text (e.g. Trafilatura) should produce separate diffs per changed region."""
+    old_text = "\n".join([
+        "Section 1: Welcome to Acme.",
+        "Section 2: Fee is $10 per month.",
+        "Section 3: Standard terms remain unchanged.",
+        "Section 4: Privacy rules remain unchanged.",
+        "Section 5: Contact support@acme.test.",
+    ])
+    new_text = "\n".join([
+        "Section 1: Welcome to Acme.",
+        "Section 2: Fee is $15 per month.",
+        "Section 3: Standard terms remain unchanged.",
+        "Section 4: Privacy rules remain unchanged.",
+        "Section 4.5: Added binding arbitration clause.",
+        "Section 5: Contact support@acme.test.",
+    ])
+    diff = compute_policy_diff(old_text, new_text)
+    assert diff["has_changes"] is True
+    assert diff["summary"]["total_changes"] == 2
+    assert len(diff["changes"]) == 2
+    assert diff["changes"][0]["change_type"] == "modification"
+    assert "$10" in diff["changes"][0]["old_text"]
+    assert "$15" in diff["changes"][0]["new_text"]
+    assert diff["changes"][1]["change_type"] == "addition"
+    assert "arbitration" in diff["changes"][1]["new_text"]

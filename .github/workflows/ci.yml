@@ -53,6 +53,6 @@ jobs:
       - name: Run linter
         run: npm run lint
       - name: Run frontend unit tests
-        run: node --test src/lib/policiesCache.test.js src/lib/scrollLock.test.js src/lib/safeUrl.test.js
+        run: node --test tests/policiesCache.test.js tests/scrollLock.test.js tests/safeUrl.test.js tests/textDiff.test.js
       - name: Run production build
         run: npm run build
