@@ -12,7 +12,7 @@
     if (isDark) {
       document.documentElement.classList.add('dark');
       var metaDark = document.querySelector('meta[name="theme-color"]');
-      if (metaDark) metaDark.setAttribute('content', '#050507');
+      if (metaDark) metaDark.setAttribute('content', '#242429');
     } else {
       document.documentElement.classList.remove('dark');
       var metaLight = document.querySelector('meta[name="theme-color"]');

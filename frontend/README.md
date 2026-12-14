@@ -33,7 +33,7 @@ The client-side single page application (SPA) for **EasyFinePrint: Public Legal 
 
 - **`UrlForm.jsx`**: Public URL input with format validation, dismissible alert banners, elapsed progress timer, and instant sample triggers.
 - **`DiscoveryModal.jsx`**: Zero-cost company legal URL lookup dialog backed by authoritative directory matching and SSRF-safe direct website inspection.
-- **`DiffViewer.jsx`**: Myers diffing viewer (`src/lib/textDiff.js`) rendered inside each Diff Change Report (`#1`, `#2`, ...), showing separate change blocks by default with word/character-level inline highlights (emerald additions, rose removals) on neutral containers, desktop `Side by side` / `Unified` toggle, mobile unified layout with inline change navigation, `View full source` continuous alignment mode, and top/bottom change navigation controls.
+- **`DiffViewer.jsx`**: Myers diffing viewer (`src/lib/textDiff.js`) rendered inside each Diff Change Report (`#1`, `#2`, ...), showing separate change blocks by default with word/character-level inline highlights (emerald additions, rose removals) on neutral containers, desktop `Side by side` / `Unified` toggle, mobile unified layout with inline change navigation, `View full source` continuous alignment mode, and scroll-synchronized top-right (`Change X of Y` / `X / Y`) and bottom floating change navigation controls (`src/lib/diffScroll.js`) across desktop and mobile.
 - **`FindingCard.jsx`**: Clause risk findings with risk level pills, category badges, impact descriptions, and verbatim source quotation verification.
 - **`VersionHistory.jsx`**: Chronological event timeline showing content hashes, check statuses, and snapshot transitions across revisions.
 - **`ScrollToTop.jsx`**: Router listener that resets window and document scroll position on route transitions.
@@ -72,4 +72,4 @@ Previews the production build locally.
 npm run lint
 npm test
 ```
-Runs `oxlint` and the Node.js unit test suite in `tests/` (`policiesCache.test.js`, `safeUrl.test.js`, `scrollLock.test.js`, `textDiff.test.js`).
+Runs `oxlint` and the Node.js unit test suite in `tests/` (`diffScroll.test.js`, `policiesCache.test.js`, `safeUrl.test.js`, `scrollLock.test.js`, `textDiff.test.js`).

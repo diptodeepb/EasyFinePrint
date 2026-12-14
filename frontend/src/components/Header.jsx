@@ -65,7 +65,9 @@ export default function Header() {
       }
     };
 
-    backdrop?.addEventListener("touchmove", handleTouchMove, { passive: false });
+    backdrop?.addEventListener("touchmove", handleTouchMove, {
+      passive: false,
+    });
     header?.addEventListener("touchmove", handleTouchMove, { passive: false });
     return () => {
       backdrop?.removeEventListener("touchmove", handleTouchMove);
@@ -90,7 +92,7 @@ export default function Header() {
     <>
       <header
         ref={headerRef}
-        className={`sticky top-0 z-50 w-full bg-[#f4ecde]/85 dark:bg-[#050507]/85 backdrop-blur-md pt-[env(safe-area-inset-top,0px)] transition-colors relative ${
+        className={`sticky top-0 z-50 w-full bg-[#f4ecde]/85 dark:bg-[#242429]/85 backdrop-blur-md pt-[env(safe-area-inset-top,0px)] transition-colors relative ${
           mobileMenuOpen ? "rounded-b-2xl md:rounded-none" : ""
         }`}
       >
@@ -105,7 +107,7 @@ export default function Header() {
               <img
                 src="/logo.svg"
                 alt="EasyFinePrint Logo"
-                className="w-7 h-7 rounded-lg border border-[#b5a994] dark:border-[var(--edge-btn)] shadow-[2px_2px_0_0_var(--shadow-btn)] transition-transform duration-200 group-hover:-translate-x-0.5 group-hover:-translate-y-0.5"
+                className="w-7 h-7 rounded-lg border border-[#1c1917] dark:border-black shadow-[2px_2px_0_0_var(--shadow-btn)] transition-transform duration-200 group-hover:-translate-x-0.5 group-hover:-translate-y-0.5"
               />
               <span className="font-semibold text-sm sm:text-base text-[#1c1917] dark:text-zinc-100 tracking-tight group-hover:text-black dark:group-hover:text-white transition-colors">
                 EasyFinePrint
@@ -119,8 +121,8 @@ export default function Header() {
               to="/"
               className={`text-xs font-mono transition-all px-3 py-1.5 rounded-md min-h-[36px] flex items-center ${
                 isCurrent("/")
-                  ? "text-[#1c1917] dark:text-zinc-100 bg-[#f5eedf] dark:bg-zinc-900 btn-3d-sm font-medium"
-                  : "text-[#5c5549] dark:text-zinc-400 hover:text-[#1c1917] dark:hover:text-zinc-200 hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/40"
+                  ? "text-[#faf5ec] dark:text-[#1c1917] bg-[#1c1917] hover:bg-[#292524] dark:bg-[#e8dfd0] dark:hover:bg-[#f5eedf] btn-3d-sm dark:border-black font-medium"
+                  : "text-[#1c1917] dark:text-zinc-300 hover:text-black dark:hover:text-[#faf5ec] hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/60"
               }`}
             >
               Dashboard
@@ -130,8 +132,8 @@ export default function Header() {
               to="/features"
               className={`text-xs font-mono transition-all px-3 py-1.5 rounded-md min-h-[36px] flex items-center ${
                 isCurrent("/features")
-                  ? "text-[#1c1917] dark:text-zinc-100 bg-[#f5eedf] dark:bg-zinc-900 btn-3d-sm font-medium"
-                  : "text-[#5c5549] dark:text-zinc-400 hover:text-[#1c1917] dark:hover:text-zinc-200 hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/40"
+                  ? "text-[#faf5ec] dark:text-[#1c1917] bg-[#1c1917] hover:bg-[#292524] dark:bg-[#e8dfd0] dark:hover:bg-[#f5eedf] btn-3d-sm dark:border-black font-medium"
+                  : "text-[#1c1917] dark:text-zinc-300 hover:text-black dark:hover:text-[#faf5ec] hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/60"
               }`}
             >
               Features
@@ -141,8 +143,8 @@ export default function Header() {
               to="/terms"
               className={`text-xs font-mono transition-all px-3 py-1.5 rounded-md min-h-[36px] flex items-center ${
                 isCurrent("/terms")
-                  ? "text-[#1c1917] dark:text-zinc-100 bg-[#f5eedf] dark:bg-zinc-900 btn-3d-sm font-medium"
-                  : "text-[#5c5549] dark:text-zinc-400 hover:text-[#1c1917] dark:hover:text-zinc-200 hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/40"
+                  ? "text-[#faf5ec] dark:text-[#1c1917] bg-[#1c1917] hover:bg-[#292524] dark:bg-[#e8dfd0] dark:hover:bg-[#f5eedf] btn-3d-sm dark:border-black font-medium"
+                  : "text-[#1c1917] dark:text-zinc-300 hover:text-black dark:hover:text-[#faf5ec] hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/60"
               }`}
             >
               Terms of Use
@@ -152,8 +154,8 @@ export default function Header() {
               to="/privacy"
               className={`text-xs font-mono transition-all px-3 py-1.5 rounded-md min-h-[36px] flex items-center ${
                 isCurrent("/privacy")
-                  ? "text-[#1c1917] dark:text-zinc-100 bg-[#f5eedf] dark:bg-zinc-900 btn-3d-sm font-medium"
-                  : "text-[#5c5549] dark:text-zinc-400 hover:text-[#1c1917] dark:hover:text-zinc-200 hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/40"
+                  ? "text-[#faf5ec] dark:text-[#1c1917] bg-[#1c1917] hover:bg-[#292524] dark:bg-[#e8dfd0] dark:hover:bg-[#f5eedf] btn-3d-sm dark:border-black font-medium"
+                  : "text-[#1c1917] dark:text-zinc-300 hover:text-black dark:hover:text-[#faf5ec] hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/60"
               }`}
             >
               Privacy Policy
@@ -167,7 +169,7 @@ export default function Header() {
               href="https://github.com/diptodeepb/EasyFinePrint"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-1.5 text-xs font-mono text-[#5c5549] dark:text-zinc-300 hover:text-[#1c1917] dark:hover:text-white px-2.5 py-1.5 rounded-lg min-h-[36px] bg-[#f5eedf] dark:bg-zinc-900 hover:bg-[#e2d9c7] dark:hover:bg-zinc-800/80 btn-3d-secondary"
+              className="flex items-center gap-1.5 text-xs font-mono text-[#1c1917] dark:text-[#faf5ec] hover:text-black dark:hover:text-[#faf5ec] px-2.5 py-1.5 rounded-lg min-h-[36px] bg-[#faf5ec] dark:bg-zinc-950 hover:bg-[#efe6d5] dark:hover:bg-black btn-3d-secondary dark:border-black"
               title="Star on GitHub"
             >
               <Star className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 fill-none shrink-0" />
@@ -184,7 +186,7 @@ export default function Header() {
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
-              className="p-2 rounded-lg bg-[#f5eedf] dark:bg-zinc-900 text-[#5c5549] dark:text-zinc-300 hover:text-[#1c1917] dark:hover:text-white cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center btn-3d-secondary"
+              className="p-2 rounded-lg bg-[#faf5ec] dark:bg-zinc-950 text-[#1c1917] dark:text-[#faf5ec] hover:text-black dark:hover:text-[#faf5ec] hover:bg-[#efe6d5] cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center btn-3d-secondary dark:border-black"
               aria-label="Toggle navigation menu"
               aria-expanded={mobileMenuOpen}
             >
@@ -199,7 +201,7 @@ export default function Header() {
 
         {/* Mobile Menu Drawer */}
         {mobileMenuOpen && (
-          <div className="md:hidden relative bg-[#f4ecde]/98 dark:bg-[#07070a]/98 backdrop-blur-xl px-4 py-4 space-y-4 animate-in slide-in-from-top-2 duration-150 rounded-b-2xl border-b border-[#b5a994] dark:border-[var(--edge-card)] shadow-[0_4px_0_0_var(--shadow-card)] overscroll-none touch-none">
+          <div className="md:hidden relative bg-[#f4ecde]/98 dark:bg-[#242429]/98 backdrop-blur-xl px-4 py-4 space-y-4 animate-in slide-in-from-top-2 duration-150 rounded-b-2xl border-b border-[#1c1917] dark:border-[var(--edge-card)] shadow-[0_4px_0_0_var(--shadow-card)] overscroll-none touch-none">
             {/* Architectural Top Divider Line for Mobile Menu */}
             <div
               className="absolute inset-x-0 top-0 h-[1px] pointer-events-none select-none overflow-hidden"
@@ -216,12 +218,12 @@ export default function Header() {
                 onClick={() => setMobileMenuOpen(false)}
                 className={`px-3 py-2.5 rounded-lg text-xs font-mono transition-colors flex items-center justify-between ${
                   isCurrent("/")
-                    ? "bg-[#f5eedf] dark:bg-zinc-900 text-[#1c1917] dark:text-white font-semibold btn-3d-sm"
-                    : "text-[#5c5549] dark:text-zinc-400 hover:text-[#1c1917] dark:hover:text-white hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/50"
+                    ? "bg-[#1c1917] hover:bg-[#292524] dark:bg-[#e8dfd0] dark:hover:bg-[#f5eedf] text-[#faf5ec] dark:text-[#1c1917] font-semibold btn-3d-sm dark:border-black"
+                    : "text-[#1c1917] dark:text-zinc-300 hover:text-black dark:hover:text-[#faf5ec] hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/50"
                 }`}
               >
                 <span>Dashboard</span>
-                <ArrowRight className="w-3.5 h-3.5 text-[#78716c] dark:text-zinc-600" />
+                <ArrowRight className="w-3.5 h-3.5 text-current opacity-70" />
               </Link>
 
               <Link
@@ -229,12 +231,12 @@ export default function Header() {
                 onClick={() => setMobileMenuOpen(false)}
                 className={`px-3 py-2.5 rounded-lg text-xs font-mono transition-colors flex items-center justify-between ${
                   isCurrent("/features")
-                    ? "bg-[#f5eedf] dark:bg-zinc-900 text-[#1c1917] dark:text-white font-semibold btn-3d-sm"
-                    : "text-[#5c5549] dark:text-zinc-400 hover:text-[#1c1917] dark:hover:text-white hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/50"
+                    ? "bg-[#1c1917] hover:bg-[#292524] dark:bg-[#e8dfd0] dark:hover:bg-[#f5eedf] text-[#faf5ec] dark:text-[#1c1917] font-semibold btn-3d-sm dark:border-black"
+                    : "text-[#1c1917] dark:text-zinc-300 hover:text-black dark:hover:text-[#faf5ec] hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/50"
                 }`}
               >
                 <span>Features</span>
-                <ArrowRight className="w-3.5 h-3.5 text-[#78716c] dark:text-zinc-600" />
+                <ArrowRight className="w-3.5 h-3.5 text-current opacity-70" />
               </Link>
 
               <Link
@@ -242,12 +244,12 @@ export default function Header() {
                 onClick={() => setMobileMenuOpen(false)}
                 className={`px-3 py-2.5 rounded-lg text-xs font-mono transition-colors flex items-center justify-between ${
                   isCurrent("/terms")
-                    ? "bg-[#f5eedf] dark:bg-zinc-900 text-[#1c1917] dark:text-white font-semibold btn-3d-sm"
-                    : "text-[#5c5549] dark:text-zinc-400 hover:text-[#1c1917] dark:hover:text-white hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/50"
+                    ? "bg-[#1c1917] hover:bg-[#292524] dark:bg-[#e8dfd0] dark:hover:bg-[#f5eedf] text-[#faf5ec] dark:text-[#1c1917] font-semibold btn-3d-sm dark:border-black"
+                    : "text-[#1c1917] dark:text-zinc-300 hover:text-black dark:hover:text-[#faf5ec] hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/50"
                 }`}
               >
                 <span>Terms of Use</span>
-                <ArrowRight className="w-3.5 h-3.5 text-[#78716c] dark:text-zinc-600" />
+                <ArrowRight className="w-3.5 h-3.5 text-current opacity-70" />
               </Link>
 
               <Link
@@ -255,12 +257,12 @@ export default function Header() {
                 onClick={() => setMobileMenuOpen(false)}
                 className={`px-3 py-2.5 rounded-lg text-xs font-mono transition-colors flex items-center justify-between ${
                   isCurrent("/privacy")
-                    ? "bg-[#f5eedf] dark:bg-zinc-900 text-[#1c1917] dark:text-white font-semibold btn-3d-sm"
-                    : "text-[#5c5549] dark:text-zinc-400 hover:text-[#1c1917] dark:hover:text-white hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/50"
+                    ? "bg-[#1c1917] hover:bg-[#292524] dark:bg-[#e8dfd0] dark:hover:bg-[#f5eedf] text-[#faf5ec] dark:text-[#1c1917] font-semibold btn-3d-sm dark:border-black"
+                    : "text-[#1c1917] dark:text-zinc-300 hover:text-black dark:hover:text-[#faf5ec] hover:bg-[#e2d9c7]/50 dark:hover:bg-zinc-900/50"
                 }`}
               >
                 <span>Privacy Policy</span>
-                <ArrowRight className="w-3.5 h-3.5 text-[#78716c] dark:text-zinc-600" />
+                <ArrowRight className="w-3.5 h-3.5 text-current opacity-70" />
               </Link>
             </nav>
 
@@ -303,7 +305,8 @@ export default function Header() {
             isBackdropPointerDown.current = e.target === e.currentTarget;
           }}
           onClick={(e) => {
-            const shouldClose = isBackdropPointerDown.current && e.target === e.currentTarget;
+            const shouldClose =
+              isBackdropPointerDown.current && e.target === e.currentTarget;
             isBackdropPointerDown.current = false;
             e.preventDefault();
             e.stopPropagation();

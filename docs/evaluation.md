@@ -35,8 +35,9 @@ Core test suites:
 
 ## 3. Frontend Linting, Unit Tests & Production Build
 
-- **Linter (`oxlint`)**: 0 warnings, 0 errors across 32 files.
-- **Unit Tests (`node --test`, `frontend/tests/`)**: **22 passed, 0 failed**:
+- **Linter (`oxlint`)**: 0 warnings, 0 errors across 39 files.
+- **Unit Tests (`node --test`, `frontend/tests/`)**: **28 passed, 0 failed**:
+  - `frontend/tests/diffScroll.test.js` (6): mobile/desktop scroll-synchronized change indexing (including trailing short cards and rubber-band overscroll), sticky header measurement, and floating jump bar visibility thresholds.
   - `frontend/tests/policiesCache.test.js` (6): session cache, SWR staleness, invalidation, tampered URL/snapshot ID rejection, and 30s refresh cooldown.
   - `frontend/tests/safeUrl.test.js` (4): `getSafeHref`, `isSafeHttpUrl`, `isSafeIdentifier` blocking `javascript:`, `data:`, `vbscript:`, `file:`, protocol-relative `//`, credentials, and path traversal IDs.
   - `frontend/tests/scrollLock.test.js` (2): desktop/mobile body scroll locking and route-change offset reset.

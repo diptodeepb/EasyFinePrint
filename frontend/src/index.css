@@ -3,20 +3,24 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans:
+    "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono:
+    "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    monospace;
 }
 
 @layer base {
   :root {
     color-scheme: light;
-    /* Light Theme (CSI-UEMK inspired warm beige) */
+    /* Light Theme (Crisp Warm Cream + Charcoal Ink 3D Alternation) */
     --bg-base: #ece5d8;
-    --bg-surface: #f5eedf;
-    --bg-surface-elevated: #faf5ec;
-    --border-subtle: #d5cbba;
+    --bg-surface: #faf5ec;
+    --bg-surface-elevated: #fffdf7;
+    --border-subtle: #c9beaa;
     --border-muted: #ded6c6;
-    --border-strong: #bfb4a0;
+    --border-strong: #1c1917;
     --text-high: #1c1917;
     --text-medium: #5c5549;
     --text-low: #78716c;
@@ -25,21 +29,29 @@
     --color-amber: #d97706;
     --color-blue: #2563eb;
 
-    /* Tactile 3D depth tokens (Light) */
-    --edge-card: #b5a994;
-    --edge-card-strong: #9c8f78;
-    --shadow-card: #c4b8a3;
-    --shadow-card-hover: #afa28b;
-    --edge-btn: #b5a994;
-    --shadow-btn: #c4b8a3;
-    --shadow-btn-hover: #afa28b;
-    --shadow-btn-primary: #8a7f6f;
-    --shadow-well: #d3c8b6;
+    /* Tactile 3D depth tokens (Light: crisp ink borders + warm 3D extrusion) */
+    --edge-card: #1c1917;
+    --edge-card-strong: #000000;
+    --shadow-card: #1c1917;
+    --shadow-card-hover: #000000;
+    --edge-btn: #1c1917;
+    --shadow-btn: #8c806c;
+    --shadow-btn-hover: #6e6352;
+    --shadow-btn-primary: #8c806c;
+    --shadow-well: #8c806c;
 
     /* Editorial Canvas Gradient (Light: warm creamy top -> slightly darker beige bottom) */
     --bg-gradient:
-      radial-gradient(110% 55% at 50% 0%, rgba(247, 240, 226, 0.55) 0%, rgba(247, 240, 226, 0) 65%),
-      radial-gradient(100% 65% at 50% 100%, rgba(208, 193, 168, 0.48) 0%, rgba(208, 193, 168, 0) 65%),
+      radial-gradient(
+        110% 55% at 50% 0%,
+        rgba(247, 240, 226, 0.55) 0%,
+        rgba(247, 240, 226, 0) 65%
+      ),
+      radial-gradient(
+        100% 65% at 50% 100%,
+        rgba(208, 193, 168, 0.48) 0%,
+        rgba(208, 193, 168, 0) 65%
+      ),
       linear-gradient(180deg, #f2eadc 0%, #ece5d8 48%, #dfd4c0 100%);
 
     /* Scrollbar Tokens (Light) */
@@ -51,13 +63,13 @@
 
   .dark {
     color-scheme: dark;
-    /* Dark Theme */
-    --bg-base: #09090b;
-    --bg-surface: #121215;
-    --bg-surface-elevated: #18181b;
-    --border-subtle: #27272a;
-    --border-muted: #3f3f46;
-    --border-strong: #52525b;
+    /* Dark Theme (uniform matte greyed-out canvas + warm creamy cards & black 3D accents) */
+    --bg-base: #242429;
+    --bg-surface: #e8dfd0;
+    --bg-surface-elevated: #f5eedf;
+    --border-subtle: #c9beaa;
+    --border-muted: #b5a994;
+    --border-strong: #000000;
     --text-high: #fafafa;
     --text-medium: #a1a1aa;
     --text-low: #71717a;
@@ -66,27 +78,24 @@
     --color-amber: #f59e0b;
     --color-blue: #3b82f6;
 
-    /* Tactile 3D depth tokens (Dark) */
-    --edge-card: #43434c;
-    --edge-card-strong: #767682;
-    --shadow-card: #565660;
-    --shadow-card-hover: #7c7c88;
-    --edge-btn: #52525d;
-    --shadow-btn: #6a6a76;
-    --shadow-btn-hover: #858592;
-    --shadow-btn-primary: #5e5e69;
-    --shadow-well: #383842;
+    /* Tactile 3D depth tokens (Dark: black outlines + 3D extrusion) */
+    --edge-card: #000000;
+    --edge-card-strong: #000000;
+    --shadow-card: #000000;
+    --shadow-card-hover: #000000;
+    --edge-btn: #000000;
+    --shadow-btn: #52525b;
+    --shadow-btn-hover: #27272a;
+    --shadow-btn-primary: #52525b;
+    --shadow-well: #000000;
 
-    /* Architectural Canvas Gradient (Dark: deeper top -> subtle dark slate bottom) */
-    --bg-gradient:
-      radial-gradient(110% 55% at 50% 0%, rgba(3, 3, 5, 0.7) 0%, rgba(3, 3, 5, 0) 65%),
-      radial-gradient(100% 65% at 50% 100%, rgba(24, 24, 32, 0.32) 0%, rgba(24, 24, 32, 0) 65%),
-      linear-gradient(180deg, #050507 0%, #08080b 50%, #0e0e13 100%);
+    /* Uniform top-to-bottom dark grey canvas */
+    --bg-gradient: linear-gradient(180deg, #242429 0%, #242429 100%);
 
     /* Scrollbar Tokens (Dark) */
-    --scrollbar-track: #0a0a0e;
-    --scrollbar-thumb: #3f3f46;
-    --scrollbar-thumb-hover: #52525b;
+    --scrollbar-track: #222227;
+    --scrollbar-thumb: #4b4b56;
+    --scrollbar-thumb-hover: #5e5e6b;
     --scrollbar-thumb-active: #71717a;
   }
 
@@ -104,7 +113,7 @@
     font-size: 0.6875rem !important; /* ~11.7px */
   }
   .text-\[11px\] {
-    font-size: 0.75rem !important;   /* ~12.75px */
+    font-size: 0.75rem !important; /* ~12.75px */
   }
 
   body {
@@ -131,18 +140,28 @@
   }
 
   /* Prevent iOS zoom on inputs while keeping accessibility */
-  input, select, textarea, button, a {
+  input,
+  select,
+  textarea,
+  button,
+  a {
     touch-action: manipulation;
   }
 }
 
 /* View Transitions for Dark Mode Toggle (Corner/Radial Animation) */
+::view-transition,
+::view-transition-group(*),
+::view-transition-image-pair(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  pointer-events: none;
+}
+
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
-  will-change: clip-path;
-  transform: translateZ(0);
 }
 
 ::view-transition-old(root) {
@@ -151,17 +170,16 @@
 
 ::view-transition-new(root) {
   z-index: 9999;
+  will-change: clip-path;
 }
 
-/* Mobile GPU optimization: eliminate expensive backdrop-filter and competing CSS transitions during active view transition */
-@media (max-width: 768px) {
-  html.is-theme-transitioning *,
-  html.is-theme-transitioning *::before,
-  html.is-theme-transitioning *::after {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-    transition: none !important;
-  }
+/* Eliminate expensive backdrop-filter and competing CSS transitions during active view transitions */
+html.is-theme-transitioning *,
+html.is-theme-transitioning *::before,
+html.is-theme-transitioning *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: none !important;
 }
 
 /* Minimalist panel utility */
@@ -171,8 +189,15 @@
   color: var(--text-high);
 }
 
+.dark .panel {
+  color: #1c1917;
+}
+
 .panel-hover {
-  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    transform 0.15s ease;
 }
 
 .panel-hover:hover {
@@ -192,9 +217,17 @@
     box-shadow: 4px 4px 0 0 var(--shadow-card);
   }
 
+  .dark .card-3d {
+    box-shadow: 4px 4px 0 0 #000000, 5px 5px 0 0 #52525b;
+  }
+
   .card-3d-sm {
     border: 1px solid var(--edge-card);
     box-shadow: 3px 3px 0 0 var(--shadow-card);
+  }
+
+  .dark .card-3d-sm {
+    box-shadow: 3px 3px 0 0 #000000, 4px 4px 0 0 #52525b;
   }
 
   .card-3d-interactive {
@@ -207,11 +240,19 @@
       background-color 0.14s ease;
   }
 
+  .dark .card-3d-interactive {
+    box-shadow: 3px 3px 0 0 #000000, 4px 4px 0 0 #52525b;
+  }
+
   @media (hover: hover) {
     .card-3d-interactive:hover {
       transform: translate(-1px, -1px);
       border-color: var(--edge-card-strong);
       box-shadow: 4px 4px 0 0 var(--shadow-card-hover);
+    }
+
+    .dark .card-3d-interactive:hover {
+      box-shadow: 4px 4px 0 0 #000000, 5px 5px 0 0 #71717a;
     }
   }
 
@@ -219,6 +260,10 @@
     background-color: var(--bg-surface);
     border: 1px solid var(--edge-card);
     box-shadow: 4px 4px 0 0 var(--shadow-card);
+  }
+
+  .dark .table-3d {
+    box-shadow: 4px 4px 0 0 #000000, 5px 5px 0 0 #52525b;
   }
 
   /* Tactile 3D Buttons */
@@ -319,7 +364,9 @@
   /* Tactile Inputs, Segmented Tracks & Key Badges */
   .input-3d {
     box-shadow: 2px 2px 0 0 var(--shadow-well);
-    transition: box-shadow 0.15s ease, border-color 0.15s ease;
+    transition:
+      box-shadow 0.15s ease,
+      border-color 0.15s ease;
   }
 
   .input-3d:focus:not(:disabled) {
@@ -354,14 +401,187 @@
   }
 }
 
+/* Preloader (strictly GPU-composited transform & opacity) */
+.efp-preloader {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--bg-base);
+  background-image: var(--bg-gradient);
+  will-change: opacity;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0.32s linear;
+}
+
+.efp-preloader.is-exiting {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.efp-preloader-content {
+  will-change: transform, opacity;
+  animation: efpPreloaderEnter 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+  transition:
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.26s ease;
+}
+
+.efp-preloader.is-exiting .efp-preloader-content {
+  transform: translate3d(0, -10px, 0) scale(0.97);
+  opacity: 0;
+}
+
+.efp-preloader-progress {
+  transform-origin: left center;
+  will-change: transform;
+}
+
+.efp-preloader-check {
+  stroke-dasharray: 14;
+  stroke-dashoffset: 14;
+  animation: efpSealCheck 0.26s 0.08s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes efpPreloaderEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes efpSealCheck {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Interactive Background (zero blur filters, GPU-composited) */
+.efp-bg-root {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+
+.efp-bg-mask-edge {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.4) 0%,
+    rgba(0, 0, 0, 1) 14%,
+    rgba(0, 0, 0, 1) 86%,
+    rgba(0, 0, 0, 0.35) 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.4) 0%,
+    rgba(0, 0, 0, 1) 14%,
+    rgba(0, 0, 0, 1) 86%,
+    rgba(0, 0, 0, 0.35) 100%
+  );
+}
+
+.efp-bg-ambient-orb {
+  will-change: transform;
+  animation: efpAmbientDrift 20s ease-in-out infinite alternate;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(196, 180, 152, 0.18) 0%,
+    rgba(196, 180, 152, 0.05) 45%,
+    transparent 72%
+  );
+}
+
+.dark .efp-bg-ambient-orb {
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 255, 255, 0.032) 0%,
+    rgba(161, 161, 170, 0.012) 45%,
+    transparent 72%
+  );
+}
+
+@keyframes efpAmbientDrift {
+  0% {
+    transform: translate3d(-4%, -3%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(4%, 2%, 0) scale(1.06);
+  }
+  100% {
+    transform: translate3d(-2%, 5%, 0) scale(0.98);
+  }
+}
+
+/* Hero Typewriter Cursor */
+.efp-type-cursor {
+  display: inline-block;
+  width: 2.5px;
+  height: 0.92em;
+  margin-left: 0.14em;
+  vertical-align: -0.1em;
+  border-radius: 1px;
+  background-color: #5c5549;
+}
+
+.dark .efp-type-cursor {
+  background-color: #a1a1aa;
+}
+
+.efp-type-cursor.is-idle {
+  animation: efpCursorBlink 1s steps(1, end) infinite;
+}
+
+@keyframes efpCursorBlink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .efp-preloader,
+  .efp-preloader-content {
+    animation: none;
+    transition: opacity 0.15s ease;
+  }
+  .efp-preloader-progress {
+    animation: none;
+    transform: scaleX(1);
+  }
+  .efp-preloader-check {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .efp-bg-ambient-orb,
+  .efp-type-cursor.is-idle {
+    animation: none;
+  }
   .card-3d-interactive,
   .btn-3d-primary,
   .btn-3d-secondary,
   .btn-3d-sm,
   .btn-3d-sm-primary,
   .wordmark-char {
-    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      color 0.15s ease;
   }
   .card-3d-interactive:hover,
   .wordmark-char:hover,
