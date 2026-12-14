@@ -27,6 +27,8 @@ export default function ThemeToggle({
 
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef(null);
+  const activeTransitionRef = useRef(null);
+  const transitionIdRef = useRef(0);
 
   // Close dropdown on outside click or Escape key
   useEffect(() => {
@@ -74,16 +76,34 @@ export default function ThemeToggle({
         }
         const meta = document.querySelector('meta[name="theme-color"]');
         if (meta) {
-          meta.setAttribute("content", isSystemDark ? "#050507" : "#f4ecde");
+          meta.setAttribute("content", isSystemDark ? "#242429" : "#f4ecde");
         }
+        window.dispatchEvent(
+          new CustomEvent("efp-theme-change", { detail: { isDark: isSystemDark } }),
+        );
       };
 
-      if (!document.startViewTransition) {
+      const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+      if (!document.startViewTransition || prefersReducedMotion) {
         toggle();
         return;
       }
 
-      document.startViewTransition(toggle);
+      activeTransitionRef.current?.skipTransition?.();
+      const transitionToken = ++transitionIdRef.current;
+      document.documentElement.classList.add("is-theme-transitioning");
+      const transition = document.startViewTransition(toggle);
+      activeTransitionRef.current = transition;
+      transition.finished.finally(() => {
+        if (transitionIdRef.current === transitionToken) {
+          activeTransitionRef.current = null;
+          document.documentElement.classList.remove("is-theme-transitioning");
+          window.dispatchEvent(new CustomEvent("efp-theme-transition-end"));
+        }
+      });
     };
 
     mediaQuery.addEventListener("change", handleMediaChange);
@@ -98,7 +118,9 @@ export default function ThemeToggle({
     } else if (newTheme === "light") {
       nextIsDark = false;
     } else {
-      nextIsDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      nextIsDark =
+        window.matchMedia &&
+        window.matchMedia("(prefers-color-scheme: dark)").matches;
     }
 
     try {
@@ -120,8 +142,11 @@ export default function ThemeToggle({
       }
       const meta = document.querySelector('meta[name="theme-color"]');
       if (meta) {
-        meta.setAttribute("content", nextIsDark ? "#050507" : "#f4ecde");
+        meta.setAttribute("content", nextIsDark ? "#242429" : "#f4ecde");
       }
+      window.dispatchEvent(
+        new CustomEvent("efp-theme-change", { detail: { isDark: nextIsDark } }),
+      );
     };
 
     if (nextIsDark === currentIsDark) {
@@ -129,56 +154,66 @@ export default function ThemeToggle({
       return;
     }
 
-    if (!document.startViewTransition) {
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+    if (!document.startViewTransition || prefersReducedMotion) {
       applyThemeChange();
       return;
     }
-
-    const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
-    const easing = isMobile
-      ? "cubic-bezier(0.4, 0, 0.2, 1)"
-      : "cubic-bezier(0.5, 0, 1, 1)";
 
     const rect = containerRef.current?.getBoundingClientRect();
     const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
     const y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
 
-    const maxW = Math.max(window.innerWidth, document.documentElement.clientWidth || 0);
-    const maxH = Math.max(window.innerHeight, document.documentElement.clientHeight || 0);
+    const maxW = Math.max(
+      window.innerWidth,
+      document.documentElement.clientWidth || 0,
+    );
+    const maxH = Math.max(
+      window.innerHeight,
+      document.documentElement.clientHeight || 0,
+    );
     const endRadius = Math.ceil(
-      Math.hypot(Math.max(x, maxW - x), Math.max(y, maxH - y))
+      Math.hypot(Math.max(x, maxW - x), Math.max(y, maxH - y)),
     );
 
-    if (isMobile) {
-      document.documentElement.classList.add("is-theme-transitioning");
-    }
+    activeTransitionRef.current?.skipTransition?.();
+    const transitionToken = ++transitionIdRef.current;
+    document.documentElement.classList.add("is-theme-transitioning");
 
     const transition = document.startViewTransition(applyThemeChange);
+    activeTransitionRef.current = transition;
 
     transition.finished.finally(() => {
-      if (isMobile) {
+      if (transitionIdRef.current === transitionToken) {
+        activeTransitionRef.current = null;
         document.documentElement.classList.remove("is-theme-transitioning");
+        window.dispatchEvent(new CustomEvent("efp-theme-transition-end"));
       }
     });
 
-    transition.ready.then(() => {
-      // Radial outward curve animation
-      const clipPath = [
-        `circle(0px at ${x}px ${y}px)`,
-        `circle(${endRadius}px at ${x}px ${y}px)`,
-      ];
+    transition.ready
+      .then(() => {
+        if (transitionIdRef.current !== transitionToken) return;
+        const clipPath = [
+          `circle(0px at ${x}px ${y}px)`,
+          `circle(${endRadius}px at ${x}px ${y}px)`,
+        ];
 
-      document.documentElement.animate(
-        {
-          clipPath,
-        },
-        {
-          duration: 700,
-          easing,
-          pseudoElement: "::view-transition-new(root)",
-        }
-      );
-    });
+        document.documentElement.animate(
+          {
+            clipPath,
+          },
+          {
+            duration: 850,
+            easing: "cubic-bezier(0.4, 0, 0.2, 1)",
+            pseudoElement: "::view-transition-new(root)",
+          },
+        );
+      })
+      .catch(() => {});
   };
 
   // Determine active icon on the trigger button
@@ -199,15 +234,15 @@ export default function ThemeToggle({
             return next;
           });
         }}
-        className={`px-2.5 py-1.5 rounded-lg bg-[#f5eedf] dark:bg-zinc-900 text-[#5c5549] dark:text-zinc-300 hover:text-[#1c1917] dark:hover:text-white hover:bg-[#e2d9c7] dark:hover:bg-zinc-800/80 cursor-pointer flex items-center gap-1.5 min-h-[36px] btn-3d-secondary ${className}`}
+        className={`px-2.5 py-1.5 rounded-lg bg-[#faf5ec] dark:bg-zinc-950 text-[#1c1917] dark:text-[#faf5ec] hover:text-black dark:hover:text-[#faf5ec] hover:bg-[#efe6d5] dark:hover:bg-black cursor-pointer flex items-center gap-1.5 min-h-[36px] btn-3d-secondary dark:border-black ${className}`}
         title={`Theme: ${theme.charAt(0).toUpperCase() + theme.slice(1)} (Click to change)`}
         aria-label={`Theme: ${theme.charAt(0).toUpperCase() + theme.slice(1)} (Click to change)`}
         aria-haspopup="true"
         aria-expanded={isOpen}
       >
-        <ActiveIcon className="w-4 h-4 shrink-0 text-[#5c5549] dark:text-zinc-300" />
+        <ActiveIcon className="w-4 h-4 shrink-0 text-[#1c1917] dark:text-[#faf5ec]" />
         <ChevronDown
-          className={`w-3.5 h-3.5 text-[#78716c] dark:text-zinc-400 shrink-0 transition-transform duration-200 ${
+          className={`w-3.5 h-3.5 text-[#78716c] dark:text-[#d5cbba] shrink-0 transition-transform duration-200 ${
             isOpen ? "rotate-180" : ""
           }`}
         />
@@ -218,7 +253,7 @@ export default function ThemeToggle({
         <div
           role="menu"
           aria-orientation="vertical"
-          className="absolute right-0 mt-2 w-36 rounded-xl bg-[#faf5ec] dark:bg-[#121215] card-3d-sm z-[60] p-1 font-mono text-xs animate-in fade-in zoom-in-95 duration-100"
+          className="absolute right-0 mt-2 w-36 rounded-xl bg-[#faf5ec] dark:bg-[#e8dfd0] card-3d-sm dark:border-black z-[60] p-1 font-mono text-xs animate-in fade-in zoom-in-95 duration-100"
         >
           {THEME_OPTIONS.map((opt) => {
             const Icon = opt.icon;
@@ -231,15 +266,15 @@ export default function ThemeToggle({
                 onClick={() => selectTheme(opt.id)}
                 className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer active:scale-[0.98] ${
                   isSelected
-                    ? "bg-[#ece5d8] dark:bg-zinc-800/90 text-[#1c1917] dark:text-white font-semibold"
-                    : "text-[#5c5549] dark:text-zinc-400 hover:text-[#1c1917] dark:hover:text-white hover:bg-[#e2d9c7]/60 dark:hover:bg-zinc-900"
+                    ? "bg-[#1c1917] dark:bg-zinc-950 text-[#faf5ec] dark:text-[#faf5ec] border border-transparent font-semibold"
+                    : "text-[#5c5549] dark:text-[#292524] hover:text-[#1c1917] dark:hover:text-black hover:bg-[#e8dfd0] dark:hover:bg-[#dad0be]"
                 }`}
               >
                 <Icon
                   className={`w-3.5 h-3.5 shrink-0 ${
                     isSelected
-                      ? "text-[#1c1917] dark:text-zinc-100"
-                      : "text-[#78716c] dark:text-zinc-400"
+                      ? "text-[#faf5ec] dark:text-[#faf5ec]"
+                      : "text-[#78716c] dark:text-[#5c5549]"
                   }`}
                 />
                 <span className="capitalize">{opt.label}</span>

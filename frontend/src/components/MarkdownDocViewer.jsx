@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { getSafeHref } from '../lib/safeUrl';
+import React, { useMemo } from "react";
+import { getSafeHref } from "../lib/safeUrl";
 
 /**
  * Format inline markdown tokens: **bold**, `code`, [link](url), and bare URLs
@@ -8,7 +8,8 @@ function formatInline(text) {
   if (!text) return null;
 
   // Regex pattern matching [link](url), bare URLs, `code`, and **bold**
-  const regex = /(\[([^\]]+)\]\(([^)]+)\)|(https?:\/\/[^\s<)]+)|`([^`]+)`|\*\*([^*]+)\*\*)/g;
+  const regex =
+    /(\[([^\]]+)\]\(([^)]+)\)|(https?:\/\/[^\s<)]+)|`([^`]+)`|\*\*([^*]+)\*\*)/g;
   const parts = [];
   let lastIndex = 0;
   let match;
@@ -28,10 +29,10 @@ function formatInline(text) {
             href={safeHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[#1c1917] hover:text-black dark:text-zinc-200 dark:hover:text-white underline underline-offset-4 decoration-[#d5cbba] hover:decoration-[#1c1917] dark:decoration-zinc-600 dark:hover:decoration-white transition-colors break-all [overflow-wrap:anywhere]"
+            className="text-[#1c1917] hover:text-black dark:text-[#1c1917] dark:hover:text-black underline underline-offset-4 decoration-[#d5cbba] hover:decoration-[#1c1917] dark:decoration-[#78716c] dark:hover:decoration-black transition-colors break-words"
           >
             {match[2]}
-          </a>
+          </a>,
         );
       } else {
         parts.push(match[2]);
@@ -46,10 +47,10 @@ function formatInline(text) {
             href={safeBareHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[#1c1917] hover:text-black dark:text-zinc-200 dark:hover:text-white underline underline-offset-4 decoration-[#d5cbba] hover:decoration-[#1c1917] dark:decoration-zinc-600 dark:hover:decoration-white transition-colors break-all [overflow-wrap:anywhere]"
+            className="text-[#1c1917] hover:text-black dark:text-[#1c1917] dark:hover:text-black underline underline-offset-4 decoration-[#d5cbba] hover:decoration-[#1c1917] dark:decoration-[#78716c] dark:hover:decoration-black transition-colors break-words"
           >
             {match[4]}
-          </a>
+          </a>,
         );
       } else {
         parts.push(match[4]);
@@ -59,17 +60,20 @@ function formatInline(text) {
       parts.push(
         <code
           key={match.index}
-          className="px-1.5 py-0.5 rounded bg-[#ece5d8] border border-[#d5cbba] text-[#1c1917] dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-300 font-mono text-xs break-all"
+          className="inline-block max-w-full px-1.5 py-0.5 rounded bg-[#e8dfd0] border border-[#1c1917]/40 text-[#1c1917] dark:bg-[#f5eedf] dark:border-black dark:text-[#1c1917] font-mono text-xs break-words align-baseline"
         >
           {match[5]}
-        </code>
+        </code>,
       );
     } else if (match[6]) {
       // Bold: **bold**
       parts.push(
-        <strong key={match.index} className="font-semibold text-[#1c1917] dark:text-zinc-100">
+        <strong
+          key={match.index}
+          className="font-semibold text-[#1c1917] dark:text-[#1c1917]"
+        >
           {match[6]}
-        </strong>
+        </strong>,
       );
     }
 
@@ -88,7 +92,7 @@ function formatInline(text) {
  */
 function parseMarkdownDoc(md) {
   if (!md) return [];
-  const clean = md.replace(/\r\n/g, '\n').trim();
+  const clean = md.replace(/\r\n/g, "\n").trim();
   const rawSections = clean.split(/\n\s*---\s*\n/);
   const sections = [];
 
@@ -96,16 +100,16 @@ function parseMarkdownDoc(md) {
     const secText = rawSections[i].trim();
     if (!secText) continue;
 
-    const lines = secText.split('\n');
-    let heading = '';
+    const lines = secText.split("\n");
+    let heading = "";
     let contentStartIndex = 0;
 
-    if (lines[0].startsWith('## ')) {
-      heading = lines[0].replace(/^##\s+/, '').trim();
+    if (lines[0].startsWith("## ")) {
+      heading = lines[0].replace(/^##\s+/, "").trim();
       contentStartIndex = 1;
     }
 
-    const bodyText = lines.slice(contentStartIndex).join('\n').trim();
+    const bodyText = lines.slice(contentStartIndex).join("\n").trim();
     const rawBlocks = bodyText.split(/\n\n+/);
     const blocks = [];
 
@@ -113,29 +117,29 @@ function parseMarkdownDoc(md) {
       const trimmed = b.trim();
       if (!trimmed) continue;
 
-      if (trimmed.startsWith('>')) {
+      if (trimmed.startsWith(">")) {
         // Blockquote / alert notice
         const bqText = trimmed
-          .split('\n')
-          .map((l) => l.replace(/^>\s*/, ''))
-          .join('\n')
+          .split("\n")
+          .map((l) => l.replace(/^>\s*/, ""))
+          .join("\n")
           .trim();
-        blocks.push({ type: 'blockquote', text: bqText });
+        blocks.push({ type: "blockquote", text: bqText });
       } else if (/^\d+\.\s+/.test(trimmed)) {
         // Numbered list
         const items = trimmed
           .split(/\n(?=\d+\.\s+)/)
-          .map((item) => item.replace(/^\d+\.\s+/, '').trim());
-        blocks.push({ type: 'ol', items });
+          .map((item) => item.replace(/^\d+\.\s+/, "").trim());
+        blocks.push({ type: "ol", items });
       } else if (/^-\s+/.test(trimmed)) {
         // Bullet list
         const items = trimmed
           .split(/\n(?=-\s+)/)
-          .map((item) => item.replace(/^-\s+/, '').trim());
-        blocks.push({ type: 'ul', items });
+          .map((item) => item.replace(/^-\s+/, "").trim());
+        blocks.push({ type: "ul", items });
       } else {
         // Standard paragraph
-        blocks.push({ type: 'p', text: trimmed });
+        blocks.push({ type: "p", text: trimmed });
       }
     }
 
@@ -145,31 +149,37 @@ function parseMarkdownDoc(md) {
   return sections;
 }
 
-export default function MarkdownDocViewer({ markdown, id = 'document-content-body' }) {
+export default function MarkdownDocViewer({
+  markdown,
+  id = "document-content-body",
+}) {
   const sections = useMemo(() => parseMarkdownDoc(markdown), [markdown]);
 
   return (
     <article
       id={id}
-      className="rounded-lg bg-[#f5eedf] dark:bg-zinc-950/40 card-3d p-4 sm:p-8 space-y-8 text-sm text-[#292524] dark:text-zinc-300 leading-relaxed font-sans break-words [overflow-wrap:anywhere] max-w-full overflow-hidden"
+      className="rounded-lg bg-[#faf5ec] dark:bg-[#e8dfd0] card-3d p-4 sm:p-8 space-y-8 text-sm text-[#292524] dark:text-[#292524] leading-relaxed font-sans break-words max-w-full overflow-hidden"
     >
       {sections.map((section, sIdx) => (
         <section key={sIdx} className="space-y-3 min-w-0">
           {section.heading && (
-            <h2 className="text-base font-semibold text-[#1c1917] dark:text-zinc-100 break-words">
+            <h2 className="text-base font-semibold text-[#1c1917] dark:text-[#1c1917] break-words">
               {section.heading}
             </h2>
           )}
 
           {section.blocks.map((block, bIdx) => {
-            if (block.type === 'blockquote') {
+            if (block.type === "blockquote") {
               return (
                 <div
                   key={bIdx}
-                  className="p-4 rounded-lg bg-[#faf5ec] border border-[#d5cbba] dark:bg-zinc-900/60 dark:border-zinc-800 text-xs font-mono text-[#292524] dark:text-zinc-300 leading-relaxed space-y-1 break-words [overflow-wrap:anywhere]"
+                  className="p-4 rounded-lg bg-[#f2eadc] border border-[#1c1917]/40 dark:bg-[#f5eedf] dark:border-black text-xs font-mono text-[#292524] dark:text-[#292524] leading-relaxed space-y-1 break-words"
                 >
-                  {block.text.split('\n').map((line, lIdx) => (
-                    <div key={lIdx} className="break-words [overflow-wrap:anywhere]">
+                  {block.text.split("\n").map((line, lIdx) => (
+                    <div
+                      key={lIdx}
+                      className="break-words"
+                    >
                       {formatInline(line)}
                     </div>
                   ))}
@@ -177,11 +187,17 @@ export default function MarkdownDocViewer({ markdown, id = 'document-content-bod
               );
             }
 
-            if (block.type === 'ol') {
+            if (block.type === "ol") {
               return (
-                <ol key={bIdx} className="list-decimal pl-5 space-y-2 text-[#5c5549] dark:text-zinc-400 break-words [overflow-wrap:anywhere]">
+                <ol
+                  key={bIdx}
+                  className="list-decimal pl-5 space-y-2 text-[#5c5549] dark:text-[#443e35] break-words"
+                >
                   {block.items.map((item, iIdx) => (
-                    <li key={iIdx} className="break-words [overflow-wrap:anywhere]">
+                    <li
+                      key={iIdx}
+                      className="break-words"
+                    >
                       {formatInline(item)}
                     </li>
                   ))}
@@ -189,11 +205,17 @@ export default function MarkdownDocViewer({ markdown, id = 'document-content-bod
               );
             }
 
-            if (block.type === 'ul') {
+            if (block.type === "ul") {
               return (
-                <ul key={bIdx} className="list-disc pl-5 space-y-2 text-[#5c5549] dark:text-zinc-400 break-words [overflow-wrap:anywhere]">
+                <ul
+                  key={bIdx}
+                  className="list-disc pl-5 space-y-2 text-[#5c5549] dark:text-[#443e35] break-words"
+                >
                   {block.items.map((item, iIdx) => (
-                    <li key={iIdx} className="break-words [overflow-wrap:anywhere]">
+                    <li
+                      key={iIdx}
+                      className="break-words"
+                    >
                       {formatInline(item)}
                     </li>
                   ))}
@@ -202,7 +224,10 @@ export default function MarkdownDocViewer({ markdown, id = 'document-content-bod
             }
 
             return (
-              <p key={bIdx} className="text-[#292524] dark:text-zinc-300 leading-relaxed break-words [overflow-wrap:anywhere]">
+              <p
+                key={bIdx}
+                className="text-[#292524] dark:text-[#292524] leading-relaxed break-words"
+              >
                 {formatInline(block.text)}
               </p>
             );

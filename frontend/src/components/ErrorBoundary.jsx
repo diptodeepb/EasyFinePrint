@@ -1,5 +1,5 @@
-import React from 'react';
-import { AlertTriangle, ArrowLeft, RefreshCw } from 'lucide-react';
+import React from "react";
+import { AlertTriangle, ArrowLeft, RefreshCw } from "lucide-react";
 
 export default class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -12,12 +12,12 @@ export default class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, errorInfo) {
-    console.error('Unhandled Application Render Error:', error, errorInfo);
+    console.error("Unhandled Application Render Error:", error, errorInfo);
   }
 
   handleReset = () => {
     this.setState({ hasError: false, error: null });
-    window.location.href = '/';
+    window.location.href = "/";
   };
 
   render() {
@@ -33,8 +33,9 @@ export default class ErrorBoundary extends React.Component {
             </h2>
             <p className="text-xs text-[#5c5549] dark:text-zinc-400 max-w-md leading-relaxed">
               {import.meta.env?.PROD
-                ? 'An unexpected rendering error occurred. Please return to the dashboard or reload.'
-                : this.state.error?.message || 'An unexpected rendering error occurred.'}
+                ? "An unexpected rendering error occurred. Please return to the dashboard or reload."
+                : this.state.error?.message ||
+                  "An unexpected rendering error occurred."}
             </p>
           </div>
           <div className="flex items-center gap-2.5 pt-2">

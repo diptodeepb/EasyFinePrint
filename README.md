@@ -105,7 +105,7 @@ backend/.venv/bin/pytest backend/tests/ -v
 
 # Frontend lint, unit tests, and production build
 npm --prefix frontend run lint
-node --test frontend/tests/policiesCache.test.js frontend/tests/scrollLock.test.js frontend/tests/safeUrl.test.js frontend/tests/textDiff.test.js
+node --test frontend/tests/policiesCache.test.js frontend/tests/scrollLock.test.js frontend/tests/safeUrl.test.js frontend/tests/textDiff.test.js frontend/tests/diffScroll.test.js
 npm --prefix frontend run build
 ```
 

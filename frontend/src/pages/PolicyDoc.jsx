@@ -41,32 +41,37 @@ export default function PrivacyPolicy() {
       {/* Navigation Breadcrumb */}
       <nav
         aria-label="Breadcrumb"
-        className="flex items-center gap-2 text-xs font-mono text-[#78716c] dark:text-zinc-500"
+        className="flex items-center gap-2 text-xs font-mono text-[#292524] dark:text-zinc-200"
       >
-        <Link to="/" className="hover:text-[#1c1917] dark:hover:text-white transition-colors">
+        <Link
+          to="/"
+          className="hover:text-[#1c1917] dark:hover:text-white transition-colors"
+        >
           Dashboard
         </Link>
-        <ChevronRight className="w-3.5 h-3.5 text-[#78716c] dark:text-zinc-700" />
-        <span className="text-[#1c1917] dark:text-zinc-300">Privacy Policy</span>
+        <ChevronRight className="w-3.5 h-3.5 text-[#5c5549] dark:text-zinc-400" />
+        <span className="text-black dark:text-zinc-100">
+          Privacy Policy
+        </span>
       </nav>
 
       {/* Document Header */}
-      <header className="space-y-4 border-b border-[#d5cbba] dark:border-zinc-800 pb-6">
+      <header className="space-y-4 border-b border-[#d5cbba] dark:border-zinc-700 pb-6">
         <div className="space-y-1.5">
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#1c1917] dark:text-zinc-100">
             Privacy Policy
           </h1>
-          <p className="text-xs sm:text-sm text-[#5c5549] dark:text-zinc-400 flex items-center gap-1.5 flex-wrap">
+          <p className="text-xs sm:text-sm text-[#1c1917] dark:text-zinc-200 flex items-center gap-1.5 flex-wrap">
             <span>Effective Date: November 27, 2026</span>
-            <span className="text-[#78716c] dark:text-zinc-600">&middot;</span>
+            <span className="text-[#292524] dark:text-zinc-400">&middot;</span>
             <a
               href="https://github.com/diptodeepb/EasyFinePrint/blob/main/LICENSE"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[#1c1917] dark:text-zinc-300 hover:text-black dark:hover:text-white underline underline-offset-2 transition-colors inline-flex items-center gap-1 group"
+              className="text-black dark:text-zinc-100 hover:text-black dark:hover:text-white underline underline-offset-2 transition-colors inline-flex items-center gap-1 group"
             >
               <span>Apache License 2.0</span>
-              <ExternalLink className="w-3 h-3 text-[#78716c] dark:text-zinc-500 group-hover:text-black dark:group-hover:text-white transition-colors" />
+              <ExternalLink className="w-3 h-3 text-[#292524] dark:text-zinc-300 group-hover:text-black dark:group-hover:text-white transition-colors" />
             </a>
           </p>
         </div>
@@ -78,7 +83,7 @@ export default function PrivacyPolicy() {
               type="button"
               onClick={handleRunAnalysis}
               disabled={analyzing}
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-[#1c1917] hover:bg-[#292524] active:bg-[#0c0a09] text-[#faf5ec] dark:bg-white dark:hover:bg-zinc-100 dark:active:bg-zinc-200 dark:text-black dark:border-zinc-300 font-medium border border-[#1c1917] text-xs font-mono cursor-pointer disabled:opacity-50 btn-3d-primary"
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-[#1c1917] hover:bg-[#292524] active:bg-[#0c0a09] text-[#faf5ec] dark:bg-[#e8dfd0] dark:hover:bg-[#f5eedf] dark:active:bg-[#dad0be] dark:text-[#1c1917] dark:border-black font-medium border border-[#1c1917] text-xs font-mono cursor-pointer disabled:opacity-50 btn-3d-primary"
             >
               {analyzing ? (
                 <>
@@ -96,7 +101,7 @@ export default function PrivacyPolicy() {
             <button
               type="button"
               onClick={copyPrivacy}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#faf5ec] hover:bg-[#e2d9c7] active:bg-[#ded6c6] text-[#1c1917] dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:active:bg-zinc-700 dark:text-zinc-300 dark:hover:text-zinc-100 text-xs font-mono cursor-pointer btn-3d-secondary"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#faf5ec] hover:bg-[#e2d9c7] active:bg-[#ded6c6] text-[#1c1917] dark:bg-zinc-950 dark:hover:bg-black dark:active:bg-black dark:text-[#faf5ec] dark:hover:text-[#faf5ec] dark:border-black text-xs font-mono cursor-pointer btn-3d-secondary"
             >
               {copied ? (
                 <>
@@ -105,7 +110,7 @@ export default function PrivacyPolicy() {
                 </>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5 text-[#5c5549] dark:text-zinc-400" />
+                  <Copy className="w-3.5 h-3.5 text-[#5c5549] dark:text-[#faf5ec]" />
                   <span>Copy text</span>
                 </>
               )}
@@ -116,10 +121,10 @@ export default function PrivacyPolicy() {
             href="https://github.com/diptodeepb/EasyFinePrint/blob/main/docs/PRIVACY_POLICY.md"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-xs font-mono text-[#5c5549] hover:text-[#1c1917] dark:text-zinc-400 dark:hover:text-white transition-colors group"
+            className="inline-flex items-center gap-1 text-xs font-mono text-[#1c1917] hover:text-black dark:text-zinc-200 dark:hover:text-white transition-colors group"
           >
             <span>View markdown source</span>
-            <ExternalLink className="w-3 h-3 text-[#78716c] dark:text-zinc-500 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors" />
+            <ExternalLink className="w-3 h-3 text-[#292524] dark:text-zinc-300 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors" />
           </a>
         </div>
 
@@ -131,29 +136,43 @@ export default function PrivacyPolicy() {
       </header>
 
       {/* Summary Box */}
-      <div className="p-4 sm:p-5 rounded-lg bg-[#faf5ec] dark:bg-zinc-900/90 card-3d-sm text-xs text-[#5c5549] dark:text-zinc-200 leading-relaxed space-y-1.5 font-mono">
-        <div className="text-[#1c1917] dark:text-white font-semibold uppercase tracking-wider text-[11px]">
-          Privacy Overview &amp; Telemetry Redaction
+      <section
+        aria-label="Privacy Overview and Telemetry Redaction"
+        className="rounded-xl bg-[#fffdf7] dark:bg-[#f5eedf] border border-[#1c1917] dark:border-black shadow-[4px_4px_0_0_#1c1917,5px_5px_0_0_#8c806c] dark:shadow-[4px_4px_0_0_#000000,5px_5px_0_0_#52525b] overflow-hidden font-mono"
+      >
+        <div className="px-4 sm:px-5 py-2.5 bg-[#1c1917] dark:bg-zinc-950 text-[#faf5ec] border-b border-[#1c1917] dark:border-black flex items-center gap-2">
+          <ShieldCheck className="w-4 h-4 text-[#faf5ec] shrink-0" />
+          <span className="font-semibold uppercase tracking-wider text-[11px]">
+            Privacy Overview &amp; Telemetry Redaction
+          </span>
         </div>
-        <p className="text-[#5c5549] dark:text-zinc-200 leading-relaxed">
-          EasyFinePrint operates a privacy-first service with strict telemetry
-          redaction. We do not collect personal data, we do not operate tracking
-          cookies or advertising pixels, and we do not sell or monetize
-          information. URLs submitted for monitoring are public agreements
-          processed purely to compute cryptographic hashes and track text
-          changes across revisions.
-        </p>
-      </div>
+        <div className="p-4 sm:p-5 border-l-4 border-l-[#1c1917] dark:border-l-black">
+          <p className="text-xs text-[#1c1917] dark:text-[#1c1917] leading-relaxed">
+            EasyFinePrint operates a privacy-first service with strict telemetry
+            redaction. We do not collect personal data, we do not operate
+            tracking cookies or advertising pixels, and we do not sell or
+            monetize information. URLs submitted for monitoring are public
+            agreements processed purely to compute cryptographic hashes and
+            track text changes across revisions.
+          </p>
+        </div>
+      </section>
 
       {/* Document Body rendered dynamically from docs/PRIVACY_POLICY.md */}
       <MarkdownDocViewer markdown={privacyRaw} id="privacy-content-body" />
 
       {/* Footer Navigation */}
-      <div className="flex items-center justify-between pt-4 border-t border-[#d5cbba] dark:border-zinc-800 text-xs font-mono text-[#5c5549] dark:text-zinc-400">
-        <Link to="/terms" className="hover:text-[#1c1917] dark:hover:text-white transition-colors">
+      <div className="flex items-center justify-between pt-4 border-t border-[#d5cbba] dark:border-zinc-700 text-xs font-mono text-[#1c1917] dark:text-zinc-200">
+        <Link
+          to="/terms"
+          className="hover:text-[#1c1917] dark:hover:text-white transition-colors"
+        >
           &larr; View Terms of Use
         </Link>
-        <Link to="/" className="hover:text-[#1c1917] dark:hover:text-white transition-colors">
+        <Link
+          to="/"
+          className="hover:text-[#1c1917] dark:hover:text-white transition-colors"
+        >
           Return to Dashboard &rarr;
         </Link>
       </div>

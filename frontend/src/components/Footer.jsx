@@ -11,7 +11,7 @@ export default function Footer() {
     "https://github.com/diptodeepb/EasyFinePrint/blob/main/LICENSE";
 
   return (
-    <footer className="relative bg-gradient-to-b from-transparent to-[#d7cab4] dark:from-[#0e0e13] dark:to-[#111117] text-[#5c5549] dark:text-zinc-400 font-mono text-xs pt-8 sm:pt-12 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] mt-auto dark:border-t dark:border-zinc-800/80 transition-colors">
+    <footer className="relative bg-gradient-to-b from-transparent to-[#d7cab4] dark:from-[#242429] dark:to-[#242429] text-[#5c5549] dark:text-zinc-400 font-mono text-xs pt-8 sm:pt-12 pb-[calc(2rem+env(safe-area-inset-bottom,0px))] mt-auto dark:border-t dark:border-zinc-700/80 transition-colors">
       {/* Architectural Top Divider Line */}
       <div
         className="absolute inset-x-0 top-0 h-[1px] pointer-events-none select-none overflow-hidden"
@@ -40,7 +40,7 @@ export default function Footer() {
                 EasyFinePrint
               </span>
             </div>
-            <p className="text-xs text-[#5c5549] dark:text-zinc-400 leading-relaxed max-w-sm sm:max-w-[300px] pt-0.5 sm:pt-1.5">
+            <p className="text-xs text-[#1c1917] dark:text-zinc-300 leading-relaxed max-w-sm sm:max-w-[300px] pt-0.5 sm:pt-1.5">
               Automated clause risk analysis and revision tracking for public
               terms of service and privacy agreements, grounded strictly in
               verbatim source records.
@@ -51,10 +51,10 @@ export default function Footer() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:contents gap-6 sm:gap-8">
             {/* Resources */}
             <div className="space-y-2.5 sm:space-y-3 text-left">
-              <h4 className="text-[#1c1917] dark:text-zinc-200 font-semibold text-xs tracking-wider uppercase">
+              <h4 className="text-black dark:text-zinc-100 font-semibold text-xs tracking-wider uppercase">
                 Resources
               </h4>
-              <ul className="space-y-2 text-[11px] text-[#5c5549] dark:text-zinc-400">
+              <ul className="space-y-2 text-[11px] text-[#1c1917] dark:text-zinc-300">
                 <li>
                   <a
                     href="https://github.com/diptodeepb/EasyFinePrint"
@@ -63,7 +63,7 @@ export default function Footer() {
                     className="hover:text-[#1c1917] dark:hover:text-white transition-colors inline-flex items-center gap-1 group"
                   >
                     <span>GitHub Repository</span>
-                    <ExternalLink className="w-2.5 h-2.5 text-[#78716c] dark:text-zinc-500 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors shrink-0" />
+                    <ExternalLink className="w-2.5 h-2.5 text-[#292524] dark:text-zinc-400 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors shrink-0" />
                   </a>
                 </li>
                 <li>
@@ -74,7 +74,7 @@ export default function Footer() {
                     className="hover:text-[#1c1917] dark:hover:text-white transition-colors inline-flex items-center gap-1 group"
                   >
                     <span>Issue Tracker</span>
-                    <ExternalLink className="w-2.5 h-2.5 text-[#78716c] dark:text-zinc-500 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors shrink-0" />
+                    <ExternalLink className="w-2.5 h-2.5 text-[#292524] dark:text-zinc-400 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors shrink-0" />
                   </a>
                 </li>
                 <li>
@@ -85,7 +85,7 @@ export default function Footer() {
                     className="hover:text-[#1c1917] dark:hover:text-white transition-colors inline-flex items-center gap-1 group"
                   >
                     <span>architecture.md</span>
-                    <ExternalLink className="w-2.5 h-2.5 text-[#78716c] dark:text-zinc-500 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors shrink-0" />
+                    <ExternalLink className="w-2.5 h-2.5 text-[#292524] dark:text-zinc-400 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors shrink-0" />
                   </a>
                 </li>
                 <li>
@@ -96,7 +96,7 @@ export default function Footer() {
                     className="hover:text-[#1c1917] dark:hover:text-white transition-colors inline-flex items-center gap-1 group"
                   >
                     <span>evaluation.md</span>
-                    <ExternalLink className="w-2.5 h-2.5 text-[#78716c] dark:text-zinc-500 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors shrink-0" />
+                    <ExternalLink className="w-2.5 h-2.5 text-[#292524] dark:text-zinc-400 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors shrink-0" />
                   </a>
                 </li>
                 <li>
@@ -107,7 +107,7 @@ export default function Footer() {
                     className="hover:text-[#1c1917] dark:hover:text-white transition-colors inline-flex items-center gap-1 group"
                   >
                     <span>threat-model.md</span>
-                    <ExternalLink className="w-2.5 h-2.5 text-[#78716c] dark:text-zinc-500 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors shrink-0" />
+                    <ExternalLink className="w-2.5 h-2.5 text-[#292524] dark:text-zinc-400 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors shrink-0" />
                   </a>
                 </li>
               </ul>
@@ -115,10 +115,10 @@ export default function Footer() {
 
             {/* Compliance & Trust */}
             <div className="space-y-2.5 sm:space-y-3 text-left">
-              <h4 className="text-[#1c1917] dark:text-zinc-200 font-semibold text-xs tracking-wider uppercase">
+              <h4 className="text-black dark:text-zinc-100 font-semibold text-xs tracking-wider uppercase">
                 Trust &amp; Legal
               </h4>
-              <ul className="space-y-2 text-[11px] text-[#5c5549] dark:text-zinc-400">
+              <ul className="space-y-2 text-[11px] text-[#1c1917] dark:text-zinc-300">
                 <li>
                   <Link
                     to="/terms"
@@ -143,15 +143,15 @@ export default function Footer() {
                     className="hover:text-[#1c1917] dark:hover:text-white transition-colors inline-flex items-center gap-1 group"
                   >
                     <span>Apache 2.0 License</span>
-                    <ExternalLink className="w-2.5 h-2.5 text-[#78716c] dark:text-zinc-500 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors shrink-0" />
+                    <ExternalLink className="w-2.5 h-2.5 text-[#292524] dark:text-zinc-400 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors shrink-0" />
                   </a>
                 </li>
                 <li className="flex items-start gap-1.5 leading-snug">
-                  <span className="w-1 h-1 rounded-full bg-[#78716c] dark:bg-zinc-600 shrink-0 mt-1.5"></span>
+                  <span className="w-1 h-1 rounded-full bg-[#1c1917] dark:bg-zinc-400 shrink-0 mt-1.5"></span>
                   <span>No Personal Data Stored</span>
                 </li>
                 <li className="flex items-start gap-1.5 leading-snug">
-                  <span className="w-1 h-1 rounded-full bg-[#78716c] dark:bg-zinc-600 shrink-0 mt-1.5"></span>
+                  <span className="w-1 h-1 rounded-full bg-[#1c1917] dark:bg-zinc-400 shrink-0 mt-1.5"></span>
                   <span>No Legal Advice</span>
                 </li>
               </ul>
@@ -162,7 +162,7 @@ export default function Footer() {
         {/* Large Brand Showcase Wordmark */}
         <div className="pt-6 sm:pt-12 md:pt-16 pb-1 sm:pb-3 flex justify-center items-center overflow-hidden select-none">
           <div
-            className="font-sans text-[clamp(2.4rem,11.5vw,9.5rem)] font-bold tracking-tighter leading-[1.05] text-[#5c5549] dark:text-zinc-500/80 text-center inline-block py-3 whitespace-nowrap cursor-default"
+            className="font-sans text-[clamp(2.4rem,11.5vw,9.5rem)] font-bold tracking-tighter leading-[1.05] text-[#292524]/85 dark:text-zinc-400/85 text-center inline-block py-3 whitespace-nowrap cursor-default"
             aria-label="EasyFinePrint"
           >
             <span aria-hidden="true">
@@ -176,7 +176,7 @@ export default function Footer() {
         </div>
 
         {/* Bottom Bar: Copyright & Rights */}
-        <div className="relative pt-5 sm:pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left text-[11px] text-[#5c5549] dark:text-zinc-400">
+        <div className="relative pt-5 sm:pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left text-[11px] text-[#1c1917] dark:text-zinc-300">
           {/* Subtle gradient divider line */}
           <div
             className="absolute inset-x-0 top-0 h-[1px] pointer-events-none select-none overflow-hidden"
@@ -191,29 +191,29 @@ export default function Footer() {
           <div className="flex flex-wrap items-center justify-center sm:justify-end gap-x-2.5 sm:gap-x-3 gap-y-1">
             <Link
               to="/features"
-              className="text-[#5c5549] dark:text-zinc-400 hover:text-[#1c1917] dark:hover:text-white transition-colors underline underline-offset-4 decoration-[#bfb4a0] dark:decoration-zinc-700 hover:decoration-[#1c1917] dark:hover:decoration-white"
+              className="text-[#1c1917] dark:text-zinc-200 hover:text-black dark:hover:text-white transition-colors underline underline-offset-4 decoration-[#78716c] dark:decoration-zinc-500 hover:decoration-[#1c1917] dark:hover:decoration-white"
             >
               Features
             </Link>
-            <span className="text-[#bfb4a0] dark:text-zinc-700 hidden sm:inline">
+            <span className="text-[#5c5549] dark:text-zinc-500 hidden sm:inline">
               &middot;
             </span>
             <Link
               to="/terms"
-              className="text-[#5c5549] dark:text-zinc-400 hover:text-[#1c1917] dark:hover:text-white transition-colors underline underline-offset-4 decoration-[#bfb4a0] dark:decoration-zinc-700 hover:decoration-[#1c1917] dark:hover:decoration-white"
+              className="text-[#1c1917] dark:text-zinc-200 hover:text-black dark:hover:text-white transition-colors underline underline-offset-4 decoration-[#78716c] dark:decoration-zinc-500 hover:decoration-[#1c1917] dark:hover:decoration-white"
             >
               Terms of Use
             </Link>
-            <span className="text-[#bfb4a0] dark:text-zinc-700 hidden sm:inline">
+            <span className="text-[#5c5549] dark:text-zinc-500 hidden sm:inline">
               &middot;
             </span>
             <Link
               to="/privacy"
-              className="text-[#5c5549] dark:text-zinc-400 hover:text-[#1c1917] dark:hover:text-white transition-colors underline underline-offset-4 decoration-[#bfb4a0] dark:decoration-zinc-700 hover:decoration-[#1c1917] dark:hover:decoration-white"
+              className="text-[#1c1917] dark:text-zinc-200 hover:text-black dark:hover:text-white transition-colors underline underline-offset-4 decoration-[#78716c] dark:decoration-zinc-500 hover:decoration-[#1c1917] dark:hover:decoration-white"
             >
               Privacy Policy
             </Link>
-            <span className="text-[#bfb4a0] dark:text-zinc-700 hidden sm:inline">
+            <span className="text-[#5c5549] dark:text-zinc-500 hidden sm:inline">
               &middot;
             </span>
             <a
@@ -223,7 +223,7 @@ export default function Footer() {
               className="text-[#5c5549] dark:text-zinc-400 hover:text-[#1c1917] dark:hover:text-white transition-colors inline-flex items-center gap-1 underline underline-offset-4 decoration-[#bfb4a0] dark:decoration-zinc-700 hover:decoration-[#1c1917] dark:hover:decoration-white group"
             >
               <span>Apache 2.0 License</span>
-              <ExternalLink className="w-2.5 h-2.5 text-[#78716c] dark:text-zinc-500 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors shrink-0" />
+              <ExternalLink className="w-2.5 h-2.5 text-[#292524] dark:text-zinc-400 group-hover:text-[#1c1917] dark:group-hover:text-white transition-colors shrink-0" />
             </a>
           </div>
         </div>
