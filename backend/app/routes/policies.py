@@ -647,14 +647,19 @@ async def _verify_site_endpoint_or_reject(
         return site_disc, nested_urls
 
     # Allow if the target URL itself directly fetched a valid legal document (HTTP 200)
+    # or is a legal directory/sourcetree exposing nested legal document links
     if site_disc.target_fetched:
-        t_html, _, _ = site_disc.target_fetched
+        t_html, t_final, _ = site_disc.target_fetched
         try:
             t_title, t_text, _ = extract_policy_content(t_html)
             if is_likely_legal_document_text(t_text, t_title):
                 return site_disc, nested_urls
         except ExtractionError:
             pass
+        if is_legal_directory_url(raw_url) or is_legal_directory_url(t_final):
+            dir_nested = extract_nested_legal_links(t_html, t_final)
+            if dir_nested:
+                return site_disc, dir_nested
 
     top_suggestions = discovered_urls[:4]
     if site_disc.target_http_status in (404, 410):

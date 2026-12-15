@@ -1,9 +1,10 @@
 """Integration tests for policy tracking, rechecking, and history lifecycle."""
 import uuid
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 import pytest
 from httpx import ASGITransport, AsyncClient
 from app.main import app
+from app.services.endpoint_discovery import SiteLegalDiscoveryResult
 from app.services.extractor import ExtractionError
 from app.routes import policies as policies_mod
 
@@ -811,7 +812,8 @@ async def test_directory_and_sourcetree_nesting_resolves_legal_findings():
         raise ExtractionError("Target server returned HTTP status 404")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        with patch("app.routes.policies.safe_fetch_page", side_effect=mock_fetch):
+        with patch("app.routes.policies.discover_site_legal_endpoints", new=AsyncMock(return_value=SiteLegalDiscoveryResult())), \
+             patch("app.routes.policies.safe_fetch_page", side_effect=mock_fetch):
             resp = await client.post("/api/policies/analyze", json={"url": dir_url})
             assert resp.status_code == 200, resp.text
             data = resp.json()
@@ -844,7 +846,8 @@ async def test_directory_and_sourcetree_nesting_resolves_legal_findings():
         raise ExtractionError("Target server returned HTTP status 404")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        with patch("app.routes.policies.safe_fetch_page", side_effect=mock_gh_fetch):
+        with patch("app.routes.policies.discover_site_legal_endpoints", new=AsyncMock(return_value=SiteLegalDiscoveryResult())), \
+             patch("app.routes.policies.safe_fetch_page", side_effect=mock_gh_fetch):
             resp_gh = await client.post("/api/policies/analyze", json={"url": tree_url})
             assert resp_gh.status_code == 200, resp_gh.text
             data_gh = resp_gh.json()
@@ -873,7 +876,8 @@ async def test_directory_404_falls_back_to_canonical_nested_legal_subpath():
         raise ExtractionError("Target server returned HTTP status 404")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        with patch("app.routes.policies.safe_fetch_page", side_effect=mock_fetch):
+        with patch("app.routes.policies.discover_site_legal_endpoints", new=AsyncMock(return_value=SiteLegalDiscoveryResult())), \
+             patch("app.routes.policies.safe_fetch_page", side_effect=mock_fetch):
             resp = await client.post("/api/policies/analyze", json={"url": dir_url})
             assert resp.status_code == 200, resp.text
             assert resp.json()["canonical_url"] == nested_url
@@ -892,7 +896,8 @@ async def test_rejects_live_non_legal_document_at_legal_endpoint():
     </main></body></html>"""
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        with patch("app.routes.policies.safe_fetch_page", return_value=(bakery_html, bad_page_url, 200)):
+        with patch("app.routes.policies.discover_site_legal_endpoints", new=AsyncMock(return_value=SiteLegalDiscoveryResult())), \
+             patch("app.routes.policies.safe_fetch_page", return_value=(bakery_html, bad_page_url, 200)):
             resp = await client.post("/api/policies/analyze", json={"url": bad_page_url})
             assert resp.status_code == 422
             assert "legal document" in resp.json()["detail"].lower()
