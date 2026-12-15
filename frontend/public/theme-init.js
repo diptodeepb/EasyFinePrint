@@ -4,10 +4,10 @@
     var isDark = true;
     if (saved === 'light') {
       isDark = false;
-    } else if (saved === 'dark') {
-      isDark = true;
-    } else {
+    } else if (saved === 'system') {
       isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    } else {
+      isDark = true;
     }
     if (isDark) {
       document.documentElement.classList.add('dark');

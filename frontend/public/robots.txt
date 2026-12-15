@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /api/
+Allow: /favicon.png
+Allow: /favicon.svg

@@ -701,6 +701,10 @@ const DotGrid = ({
       },
       refresh: () => {
         if (!settingsRef.current.mouseInteraction) clearPointer();
+        if (settingsRef.current.paused && raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
         render(performance.now());
         wake();
       },

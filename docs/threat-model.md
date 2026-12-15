@@ -71,8 +71,8 @@ Adversaries use `/api/discovery/search` to probe internal networks or force back
 ### 4.2 Implemented Mitigations
 1. **Zero External Search Dependencies**: The discovery engine operates independently without third-party commercial search APIs, eliminating API token theft and quota exhaustion vectors.
 2. **Authoritative Directory Precedence**: 438+ high-profile platforms, AI labs, developer ecosystems, programming languages, VPNs, gaming publishers, fintechs, and news networks (Google, Apple, Microsoft, Amazon, Meta, Netflix, Spotify, Discord, etc.) are resolved instantly from an audited, hardcoded directory of 869+ official policy URLs with zero network hops.
-3. **SSRF Guard on Direct Website Inspection & Probes**: When falling back to direct domain inspection, candidate TLD domains and canonical path probes undergo full `resolve_and_verify_hostname` validation before any outbound socket connection is opened.
-4. **Candidate Result Capping**: Auto-discovered policy candidates are hard-capped to a maximum of 15 documents per query, preventing runaway memory allocations or response flooding.
+3. **SSRF Guard & Noise Filtering on Discovery Probes**: When falling back to direct domain inspection, candidate TLD domains, sitemaps, child sitemaps, Wayback CDX queries, JS bundles, and canonical path probes undergo full `validate_url` and `resolve_and_verify_hostname` checks with `follow_redirects=False` and byte/timeout caps before any outbound socket connection is opened. Optional `katana` subprocess execution uses a stripped environment (`PATH`, `HOME`, `LANG` only) and bounded timeouts. Non-legal routes (`/.well-known/`, numeric/editorial blog slugs, static assets) are stripped via `is_recognized_legal_endpoint`.
+4. **Candidate Result Capping**: Auto-discovered policy candidates are hard-capped to a maximum of 15 documents per query (and mismatch error responses cap `suggested_endpoints` to 4), preventing runaway memory allocations or response flooding.
 5. **In-Memory Query Cache**: Search results are cached in-memory by trimmed query to eliminate redundant outbound HTTP traffic.
 
 ---
@@ -158,9 +158,9 @@ A malicious or careless actor uses the direct text paste ingestion pipeline to s
 ### 9.2 Implemented Mitigations
 1. **Minimum Length Validation**:
    - The `/api/policies/analyze` endpoint enforces a strict minimum content length of $\ge 100$ characters for manual text submissions. Frivolous, single-word, or micro-snippets are rejected with HTTP 422 Unprocessable Entity.
-2. **Mandatory Canonical URL & SSRF Validation**:
+2. **Mandatory Canonical URL, SSRF & Legal Endpoint Validation**:
    - Even when pasting raw text, the user must specify a valid target URL.
-   - The supplied URL is processed through `url_guard`'s full multi-hop SSRF validation suite (blocking loopback, private RFC 1918 networks, and cloud metadata IPs) before ingestion proceeds.
+   - The supplied URL is processed through `url_guard`'s full multi-hop SSRF validation suite (blocking loopback, private RFC 1918 networks, and cloud metadata IPs), `is_recognized_legal_endpoint` (rejecting non-legal paths, homepages, `/.well-known/`, and blog slugs), and `_verify_site_endpoint_or_reject` (validating against discovered site endpoints when available) before ingestion proceeds.
 3. **Immutable Provenance Stamping**:
    - Snapshots ingested via manual text are permanently tagged with `extractor="user_pasted"` and `provenance="user_pasted"`.
    - Resulting risk analyses inherit `provenance="user_pasted"` and include explicit audit warnings in their stored metadata.
@@ -214,7 +214,7 @@ A malicious or careless actor uses the direct text paste ingestion pipeline to s
 - **A08:2025 (Software or Data Integrity Failures)**:
   - `policiesCache.js` validates `sessionStorage` payloads against strict schema, `getSafeHref` URL checks, and `isSafeIdentifier` ID/snapshot checks before hydrating React state or storing cache entries; `repositories.py` enforces `_ALLOWED_PROVENANCE` across `create_policy`, `create_snapshot`, and `create_analysis`, strips `_id`, and whitelists mutable policy fields; `reanalyze_policy` preserves historical provenance and warnings across unchanged and re-evaluated flows.
 - **A09:2025 (Security Logging and Alerting Failures)**:
-  - `X-Request-ID` correlation middleware and structured JSON `SECURITY_EVENT` audit logs (`audit_logger.py`) with automatic secret redaction and hashed IP references (`ip_<sha256_prefix>`).
+  - `X-Request-ID` correlation middleware and structured JSON `SECURITY_EVENT` audit logs (`audit_logger.py`) covering SSRF blocks, rejected non-legal URLs, endpoint mismatches (`endpoint_mismatch_rejected`, `tier3_endpoint_mismatch_rejected`), and auth failures with automatic secret redaction and hashed IP references (`ip_<sha256_prefix>`).
 - **A10:2025 (Mishandling of Exceptional Conditions)**:
   - Fail-closed exception handling in `url_guard.py`, `ErrorBoundary.jsx` hiding internal JS error details in production builds, sanitized exception messages in `policies.py` and `gemma.py`, and elimination of undefined-variable edge cases during exact-match and self-policy rechecks.
 
@@ -224,7 +224,7 @@ A malicious or careless actor uses the direct text paste ingestion pipeline to s
 - **API3:2023 (BOPLA)**: `ConfigDict(extra="forbid")` on all request Pydantic models to block mass assignment; explicit `response_model` schemas on all endpoints and `_id` stripping in `_normalize_doc` to prevent excessive data exposure.
 - **API4:2023 (Unrestricted Resource Consumption)**: Streaming ASGI body limits (10 MB default, 256 KB `/api/tunnel`, 64 KB `/api/discovery/search`), 5 MB outbound fetch cap, bounded discovery cache (`MAX_CACHE_ENTRIES=500`, `CACHE_TTL_SECONDS=900`), and per-IP sliding-window rate limiting with `Retry-After` & `X-RateLimit-*` headers.
 - **API6:2023 (Unrestricted Access to Sensitive Business Flows)**: Dedicated rate-limit tiers for `analyze`, `check`, `discovery`, `tunnel`, `delete`, and `admin_auth` plus 30s frontend manual-refresh cooldown.
-- **API7:2023 (SSRF)**: Zero `follow_redirects=True` across the entire backend (`extractor.py`, `discovery.py`, `fetch_wayback_snapshot`, Node fetch fallback, and `/api/tunnel`), hop-by-hop DNS/IP revalidation, `not ip.is_global` special-purpose blocking, IPv6 tunneling (`sixtofour`, `teredo`, `ipv4_mapped`, `site_local`) blocking, and literal-IP validation in `validate_url`.
+- **API7:2023 (SSRF)**: Zero `follow_redirects=True` across the entire backend (`extractor.py`, `discovery.py`, `endpoint_discovery.py`, `fetch_wayback_snapshot`, Node fetch fallback, and `/api/tunnel`), hop-by-hop DNS/IP revalidation, `not ip.is_global` special-purpose blocking, IPv6 tunneling (`sixtofour`, `teredo`, `ipv4_mapped`, `site_local`) blocking, and literal-IP validation in `validate_url`.
 - **API8:2023 (Security Misconfiguration)**: Tightened CORS, `Cache-Control: no-store` on `/api/*`, production OpenAPI disablement, strict `Content-Security-Policy`, and `X-API-Version`.
 - **API9:2023 (Improper Inventory Management)**: Full endpoint inventory in `README.md`, `X-API-Version: 1.0.0`, and production disablement of `/docs`, `/redoc`, and `/openapi.json`.
 - **API10:2023 (Unsafe Consumption of APIs)**: Bounded/sanitized Cloudflare AI outputs, `archive.org` host allowlist for Wayback snapshots, strict numeric `project_id` (`^[0-9]{1,20}$`) & `https://*.sentry.io` validation on `/api/tunnel` with `follow_redirects=False`.

@@ -302,6 +302,7 @@ export default function InteractiveBackground() {
   );
   const [inFooter, setInFooter] = useState(false);
   const [modalOpen, setModalOpen] = useState(() => hasOpenModalOrOverlay());
+  const [isThemeTransitioning, setIsThemeTransitioning] = useState(false);
 
   const shouldTriggerHover = useCallback((event) => {
     if (hasOpenModalOrOverlay()) return false;
@@ -352,14 +353,26 @@ export default function InteractiveBackground() {
         typeof e?.detail?.isDark === "boolean"
           ? e.detail.isDark
           : rootEl.classList.contains("dark");
+      const transitioning = Boolean(
+        e?.detail?.transitioning ??
+          rootEl.classList.contains("is-theme-transitioning"),
+      );
       flushSync(() => {
         setIsDark((prev) => (prev === next ? prev : next));
+        setIsThemeTransitioning((prev) =>
+          prev === transitioning ? prev : transitioning,
+        );
       });
+    };
+
+    const handleThemeTransitionEnd = () => {
+      setIsThemeTransitioning(false);
     };
 
     syncTheme();
 
     window.addEventListener("efp-theme-change", handleThemeEvent);
+    window.addEventListener("efp-theme-transition-end", handleThemeTransitionEnd);
     const observer = new MutationObserver(syncTheme);
     observer.observe(rootEl, {
       attributes: true,
@@ -368,6 +381,10 @@ export default function InteractiveBackground() {
 
     return () => {
       window.removeEventListener("efp-theme-change", handleThemeEvent);
+      window.removeEventListener(
+        "efp-theme-transition-end",
+        handleThemeTransitionEnd,
+      );
       observer.disconnect();
     };
   }, []);
@@ -717,6 +734,7 @@ export default function InteractiveBackground() {
           fade={0.12}
           opacity={isDark ? 0.55 : 0.52}
           intro={true}
+          paused={isThemeTransitioning}
           mouseInteraction={!inFooter && !modalOpen}
           clickShock={!inFooter && !modalOpen}
           shouldTriggerHover={shouldTriggerHover}

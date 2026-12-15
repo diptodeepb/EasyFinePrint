@@ -19,9 +19,9 @@ export default function ThemeToggle({
       if (saved === "light" || saved === "dark" || saved === "system") {
         return saved;
       }
-      return "system";
+      return "dark";
     } catch {
-      return "system";
+      return "dark";
     }
   });
 
@@ -129,12 +129,10 @@ export default function ThemeToggle({
       // ignore localStorage write errors
     }
 
-    const applyThemeChange = () => {
-      flushSync(() => {
-        onThemeSelect?.(newTheme);
-        setTheme(newTheme);
-        setIsOpen(false);
-      });
+    const applyThemeChange = (isViewTransition = false) => {
+      if (isViewTransition) {
+        document.documentElement.classList.add("is-theme-transitioning");
+      }
       if (nextIsDark) {
         document.documentElement.classList.add("dark");
       } else {
@@ -144,13 +142,20 @@ export default function ThemeToggle({
       if (meta) {
         meta.setAttribute("content", nextIsDark ? "#242429" : "#f4ecde");
       }
+      flushSync(() => {
+        onThemeSelect?.(newTheme);
+        setTheme(newTheme);
+        setIsOpen(false);
+      });
       window.dispatchEvent(
-        new CustomEvent("efp-theme-change", { detail: { isDark: nextIsDark } }),
+        new CustomEvent("efp-theme-change", {
+          detail: { isDark: nextIsDark, transitioning: isViewTransition },
+        }),
       );
     };
 
     if (nextIsDark === currentIsDark) {
-      applyThemeChange();
+      applyThemeChange(false);
       return;
     }
 
@@ -159,13 +164,17 @@ export default function ThemeToggle({
       window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
 
     if (!document.startViewTransition || prefersReducedMotion) {
-      applyThemeChange();
+      applyThemeChange(false);
       return;
     }
 
     const rect = containerRef.current?.getBoundingClientRect();
-    const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
-    const y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
+    const x = Math.round(
+      rect ? rect.left + rect.width / 2 : window.innerWidth / 2,
+    );
+    const y = Math.round(
+      rect ? rect.top + rect.height / 2 : window.innerHeight / 2,
+    );
 
     const maxW = Math.max(
       window.innerWidth,
@@ -181,9 +190,10 @@ export default function ThemeToggle({
 
     activeTransitionRef.current?.skipTransition?.();
     const transitionToken = ++transitionIdRef.current;
-    document.documentElement.classList.add("is-theme-transitioning");
 
-    const transition = document.startViewTransition(applyThemeChange);
+    const transition = document.startViewTransition(() =>
+      applyThemeChange(true),
+    );
     activeTransitionRef.current = transition;
 
     transition.finished.finally(() => {
@@ -197,6 +207,10 @@ export default function ThemeToggle({
     transition.ready
       .then(() => {
         if (transitionIdRef.current !== transitionToken) return;
+        const isMobile =
+          window.matchMedia?.("(max-width: 767px)")?.matches ??
+          window.innerWidth < 768;
+
         const clipPath = [
           `circle(0px at ${x}px ${y}px)`,
           `circle(${endRadius}px at ${x}px ${y}px)`,
@@ -206,11 +220,18 @@ export default function ThemeToggle({
           {
             clipPath,
           },
-          {
-            duration: 850,
-            easing: "cubic-bezier(0.4, 0, 0.2, 1)",
-            pseudoElement: "::view-transition-new(root)",
-          },
+          isMobile
+            ? {
+                duration: 450,
+                easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+                fill: "both",
+                pseudoElement: "::view-transition-new(root)",
+              }
+            : {
+                duration: 850,
+                easing: "cubic-bezier(0.4, 0, 0.2, 1)",
+                pseudoElement: "::view-transition-new(root)",
+              },
         );
       })
       .catch(() => {});

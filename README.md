@@ -35,8 +35,8 @@ EasyFinePrint separates deterministic evidence from probabilistic AI interpretat
 
 - **Deterministic Facts & Permanent History**: `trafilatura` / `BeautifulSoup` / SPA hydration extraction, SHA-256 and whitespace-folded hashing, permanent historical snapshots (`v1`, `v2`, ...) that ignore whitespace-only edits, chronological Diff Change Reports (`#1`, `#2`, ...), and `difflib` paragraph/word diffs.
 - **Evidence-Grounded AI**: Single-pass clause extraction via Cloudflare Workers AI (`@cf/google/gemma-4-26b-a4b-it`). Every finding requires a verbatim `exact_excerpt` verified against the source text, and unsupported claims are dropped server-side.
-- **4-Tier Ingestion**: (1) Live fetch + SPA hydration, (2) Wayback Machine archive fallback, (3) User-pasted text with immutable `user_pasted` provenance, and (4) Database baseline fallback.
-- **Zero-Cost Discovery**: Instant search across 438+ curated services (869+ policy URLs) with SSRF-safe website fallback.
+- **4-Tier Ingestion & Legal Endpoint Verification**: Pre-ingestion legal endpoint guard (for both URL Link and Paste Text), parallel Sitemap / Wayback CDX / DOM+JS / Katana site verification with up to 4 `"Did you mean?"` suggestions, nested legal directory resolution, (1) Live fetch + SPA hydration, (2) Wayback Machine archive fallback, (3) User-pasted text with immutable `user_pasted` provenance, and (4) Database baseline fallback.
+- **Zero-Cost Discovery**: Instant search across 438+ curated services (869+ policy URLs) with Sitemap, Wayback CDX, DOM/JS LinkFinder, and optional Katana discovery fallback.
 - **OWASP Top 10 (2025) & API Security Top 10 (2023)**: Hop-by-hop SSRF protection (IPv4/IPv6/tunneling/`not ip.is_global`), universal production `DELETE` disablement (`405`), HTTP method-override header rejection, strict CSP (`script-src 'self'`, production `connect-src 'self' https:`), XSS URL sanitization, per-IP sliding-window rate limiting, streaming body caps, isolated `node:vm` execution, production OpenAPI hiding, and zero-PII audit logs.
 
 ---
@@ -99,7 +99,7 @@ python3 start.py
 ## Testing & Verification
 
 ```bash
-# Backend dependency & test suite (116 passed, 1 live-model test skipped offline)
+# Backend dependency & test suite (131 passed, 1 live-model test skipped offline)
 backend/.venv/bin/pip check
 backend/.venv/bin/pytest backend/tests/ -v
 

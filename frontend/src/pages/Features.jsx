@@ -149,7 +149,7 @@ export default function Features() {
               </div>
               <p className="sm:hidden text-[10px] text-[#5c5549] dark:text-[#443e35] leading-[1.3] break-words">
                 Scans terms for forced arbitration, class waivers, unilateral
-                rule edits, and data sharing, scoring overall risk 0–100.
+                rule edits, and data sharing, scoring overall risk 0-100.
               </p>
               <p className="hidden sm:block text-xs text-[#5c5549] dark:text-[#443e35] leading-relaxed">
                 Scans terms and privacy policies for clauses that affect user
@@ -324,17 +324,18 @@ export default function Features() {
               </div>
             </div>
             <p className="sm:hidden text-[10.5px] text-[#5c5549] dark:text-[#443e35] leading-[1.36] break-words">
-              Fetches the page directly while running SSRF checks on every
-              redirect. Extracts readable text from HTML pages and Next.js{" "}
+              Verifies legal endpoints (including nested legal directories) and
+              rejects non-legal pages. Extracts HTML and Next.js{" "}
               <code className="font-mono">__NEXT_DATA__</code>, Redux, or Vue
-              state.
+              state with hop-by-hop SSRF checks.
             </p>
             <p className="hidden sm:block text-xs text-[#5c5549] dark:text-[#443e35] leading-relaxed">
-              Fetches the page directly while running SSRF checks on every
-              redirect. Extracts readable text from standard HTML pages as well
-              as client-rendered apps using Next.js{" "}
+              Validates legal document endpoints, resolves nested legal
+              directories, and rejects non-legal pages with clickable{" "}
+              <code className="font-mono">Did you mean?</code> suggestions.
+              Extracts HTML plus Next.js{" "}
               <code className="font-mono">__NEXT_DATA__</code>, Redux, or Vue
-              state.
+              state with SSRF checks.
             </p>
           </div>
 
@@ -388,15 +389,15 @@ export default function Features() {
               </div>
             </div>
             <p className="sm:hidden text-[10.5px] text-[#5c5549] dark:text-[#443e35] leading-[1.36] break-words">
-              Paste policy text directly for walled sites behind logins or
-              firewalls. Enforces size bounds (URL ≤2,048, title ≤200, body
-              ≤500k) and user provenance tags.
+              Paste text directly for walled sites. Validates legal URLs,
+              enforces size bounds (URL ≤2,048, title ≤200, body ≤500k), and
+              marks user provenance tags.
             </p>
             <p className="hidden sm:block text-xs text-[#5c5549] dark:text-[#443e35] leading-relaxed">
               Lets you paste policy text directly for pages behind logins or
-              strict firewalls. Enforces size bounds (URL ≤2,048 chars, title
-              ≤200 chars, body ≤500,000 chars), prevents duplicate system
-              records, and marks the entry as user-provided.
+              firewalls. Validates the source URL as a legal endpoint, enforces
+              size bounds (URL ≤2,048, title ≤200, body ≤500k), prevents
+              duplicate system records, and marks entries as user-provided.
             </p>
           </div>
 
@@ -496,15 +497,14 @@ export default function Features() {
             </div>
             <p className="sm:hidden text-[10.5px] text-[#5c5549] dark:text-[#443e35] leading-[1.36] break-words">
               Follows OWASP Top 10 (2025) &amp; API Security (2023): hop-by-hop
-              SSRF IP checks, strict CSP, URL sanitization, rate limits, and
-              anonymized audit logs.
+              SSRF checks, legal-endpoint URL gating, strict CSP, rate limits,
+              and anonymized audit logs.
             </p>
             <p className="hidden sm:block text-xs text-[#5c5549] dark:text-[#443e35] leading-relaxed">
               Follows OWASP Top 10 (2025) and API Security Top 10 (2023)
               guidelines: hop-by-hop SSRF checks blocking private, metadata, and
-              IPv6-tunneled addresses, strict Content Security Policy, URL
-              sanitization, sliding-window rate limits, body size caps, and
-              anonymized audit logs.
+              IPv6-tunneled addresses, legal-endpoint URL gating, strict CSP,
+              URL sanitization, rate limits, body caps, and anonymized audit logs.
             </p>
           </div>
 
@@ -527,15 +527,15 @@ export default function Features() {
               </div>
             </div>
             <p className="sm:hidden text-[10.5px] text-[#5c5549] dark:text-[#443e35] leading-[1.36] break-words">
-              Searches a built-in directory of 438+ platforms without external
-              API keys. For unlisted companies, safely checks legal routes and
-              homepage footer links.
+              Searches 438+ curated platforms without external API keys. For
+              unlisted sites, runs parallel Sitemap, Wayback CDX, DOM, JS
+              LinkFinder, and optional Katana discovery.
             </p>
             <p className="hidden sm:block text-xs text-[#5c5549] dark:text-[#443e35] leading-relaxed">
-              Searches a built-in directory of 438+ platforms (covering AI
-              tools, cloud providers, developer tools, streaming, fintech, and
-              VPNs) without external API keys. For unlisted companies, it safely
-              checks common legal routes and homepage footer links.
+              Searches a built-in directory of 438+ platforms (AI tools, cloud,
+              dev tools, streaming, fintech, VPNs) without external API keys.
+              For unlisted companies, runs parallel Sitemap, Wayback CDX, DOM,
+              JS LinkFinder, and optional Katana legal-endpoint discovery.
             </p>
           </div>
 

@@ -127,7 +127,7 @@ export default function DiscoveryModal({ isOpen, onClose, onSelectUrl }) {
         msg =
           "Unable to connect to the policy discovery service. Please check your connection or enter the URL directly.";
       } else {
-        msg = msg.replace(/https?:\/\/[^\s/$.?#].[^\s]*/gi, "").trim();
+        msg = msg.trim();
       }
       setError(
         msg || "Discovery search failed. Please try entering the URL directly.",
@@ -154,11 +154,11 @@ export default function DiscoveryModal({ isOpen, onClose, onSelectUrl }) {
     if (sec < 2)
       return `Checking verified directory & aliases for ${target}...`;
     if (sec < 4)
-      return `Probing candidate domains & top-level TLDs (.com, .io, .ai)...`;
+      return `Inspecting sitemaps, robots.txt & Wayback CDX endpoints...`;
     if (sec < 6)
-      return `Inspecting homepage DOM & extracting footer legal links...`;
+      return `Crawling DOM elements, JS LinkFinder routes & Katana...`;
     if (sec < 8)
-      return `Verifying canonical endpoints (/terms, /privacy, /legal)...`;
+      return `Verifying legal endpoints (/terms, /privacy, /legal)...`;
     return `Querying search fallback & enforcing SSRF safety checks...`;
   };
 
@@ -339,7 +339,19 @@ export default function DiscoveryModal({ isOpen, onClose, onSelectUrl }) {
                         ) : (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-mono bg-sky-500/10 dark:bg-sky-100 text-sky-800 dark:text-sky-950 border border-sky-500/30 dark:border-sky-500">
                             <Globe className="w-2.5 h-2.5" />
-                            <span>Discovered</span>
+                            <span>
+                              {cand.source === "sitemap"
+                                ? "Sitemap"
+                                : cand.source === "wayback_cdx"
+                                  ? "Wayback CDX"
+                                  : cand.source === "js_linkfinder"
+                                    ? "JS LinkFinder"
+                                    : cand.source === "katana"
+                                      ? "Katana"
+                                      : cand.source === "dom_inspect"
+                                        ? "DOM Inspect"
+                                        : "Discovered"}
+                            </span>
                           </span>
                         )}
                       </div>
@@ -392,7 +404,7 @@ export default function DiscoveryModal({ isOpen, onClose, onSelectUrl }) {
         {!loading && totalItems > PAGE_SIZE && (
           <div className="mt-2.5 pt-2.5 border-t border-[#d5cbba] dark:border-[#c9beaa] flex flex-col sm:flex-row items-center justify-between gap-2 text-xs font-mono text-[#5c5549] dark:text-[#443e35] shrink-0">
             <span className="text-[11px] text-[#78716c] dark:text-[#5c5549] whitespace-nowrap text-center sm:text-left">
-              Showing {startIndex + 1}&ndash;
+              Showing {startIndex + 1}-
               {Math.min(startIndex + PAGE_SIZE, totalItems)} of {totalItems}{" "}
               policies
             </span>

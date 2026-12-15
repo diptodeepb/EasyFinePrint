@@ -162,6 +162,8 @@
 ::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
 ::view-transition-old(root) {
@@ -171,15 +173,25 @@
 ::view-transition-new(root) {
   z-index: 9999;
   will-change: clip-path;
+  contain: layout style paint;
 }
 
-/* Eliminate expensive backdrop-filter and competing CSS transitions during active view transitions */
-html.is-theme-transitioning *,
-html.is-theme-transitioning *::before,
-html.is-theme-transitioning *::after {
+/* Eliminate expensive backdrop-filter, CSS transitions, and background keyframes during active view transitions */
+html.is-theme-transitioning * {
+  transition: none !important;
+}
+
+html.is-theme-transitioning .backdrop-blur-md,
+html.is-theme-transitioning .backdrop-blur-xl,
+html.is-theme-transitioning .backdrop-blur-sm,
+html.is-theme-transitioning .backdrop-blur-xs {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  transition: none !important;
+}
+
+html.is-theme-transitioning .efp-bg-ambient-orb,
+html.is-theme-transitioning .efp-type-cursor.is-idle {
+  animation-play-state: paused !important;
 }
 
 /* Minimalist panel utility */
