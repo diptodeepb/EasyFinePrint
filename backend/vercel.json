@@ -1,15 +1,9 @@
 {
   "version": 2,
-  "builds": [
-    {
-      "src": "api/index.py",
-      "use": "@vercel/python"
+  "buildCommand": "mkdir -p docs && cp ../docs/TERMS_OF_USE.md ../docs/PRIVACY_POLICY.md docs/",
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "docs/**"
     }
-  ],
-  "routes": [
-    {
-      "src": "/(.*)",
-      "dest": "api/index.py"
-    }
-  ]
+  }
 }

@@ -1,12 +1,20 @@
 """Tests for EasyFinePrint self-policy ingestion, dynamic env resolution, exact match hashing, and metadata."""
+from pathlib import Path
 import pytest
 from httpx import ASGITransport, AsyncClient
 from app.main import app
 from app.config import settings
+from app.legal import EASYFINEPRINT_TERMS_TEXT, EASYFINEPRINT_PRIVACY_TEXT
 
 
 @pytest.mark.asyncio
 async def test_self_policies_metadata():
+    docs_dir = Path(__file__).resolve().parents[2] / "docs"
+    expected_terms = (docs_dir / "TERMS_OF_USE.md").read_text(encoding="utf-8").strip()
+    expected_privacy = (docs_dir / "PRIVACY_POLICY.md").read_text(encoding="utf-8").strip()
+    assert EASYFINEPRINT_TERMS_TEXT == expected_terms
+    assert EASYFINEPRINT_PRIVACY_TEXT == expected_privacy
+
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         resp = await client.get("/api/policies/self-policies")
         assert resp.status_code == 200
@@ -20,6 +28,9 @@ async def test_self_policies_metadata():
         assert urls["privacy"] == "/privacy"
         assert "localhost" not in urls["terms"]
         assert "localhost" not in urls["privacy"]
+        texts = {p["key"]: p["text"] for p in data}
+        assert texts["terms"] == expected_terms
+        assert texts["privacy"] == expected_privacy
 
 
 @pytest.mark.asyncio

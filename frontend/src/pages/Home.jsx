@@ -7,7 +7,6 @@ import {
   Search,
   RefreshCw,
   Loader2,
-  AlertCircle,
   Database,
   Clock,
   X,
@@ -132,7 +131,7 @@ export default function Home() {
   const [hoveredCooldownSnapshot, setHoveredCooldownSnapshot] = useState(null);
   const isHoveringRefreshRef = useRef(false);
   const [analyzing, setAnalyzing] = useState(false);
-  const [analyzeError, setAnalyzeError] = useState("");
+  const [analyzeError, setAnalyzeError] = useState(null);
   const [isDiscoveryOpen, setIsDiscoveryOpen] = useState(false);
 
   // Search & Pagination State
@@ -315,13 +314,16 @@ export default function Home() {
 
   const handleAnalyze = async (url) => {
     setAnalyzing(true);
-    setAnalyzeError("");
+    setAnalyzeError(null);
     try {
       const policy = await api.analyzePolicy(url);
       invalidatePoliciesCache();
       navigate(`/policies/${policy.id}`);
     } catch (err) {
-      setAnalyzeError(err.message || "Failed to analyze policy URL");
+      setAnalyzeError({
+        message: err.message || "Failed to analyze policy URL",
+        suggestions: Array.isArray(err.suggestions) ? err.suggestions.slice(0, 4) : [],
+      });
       setAnalyzing(false);
     }
   };
@@ -345,35 +347,14 @@ export default function Home() {
           </p>
         </div>
 
-        {/* Global Error Banner */}
-        {analyzeError && (
-          <div className="p-3.5 rounded-lg bg-rose-500/10 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-900/60 text-rose-800 dark:text-rose-300 text-xs font-mono flex items-start justify-between gap-3 break-words">
-            <div className="flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
-              <div>
-                <span className="font-semibold text-rose-900 dark:text-rose-200">
-                  Unable to analyze policy:{" "}
-                </span>
-                <span>{analyzeError}</span>
-              </div>
-            </div>
-            <button
-              onClick={() => setAnalyzeError("")}
-              className="text-rose-600 dark:text-rose-400 hover:text-rose-800 dark:hover:text-rose-200 cursor-pointer p-1.5 -mr-1 -mt-1 rounded-md hover:bg-rose-500/20 dark:hover:bg-rose-900/40 shrink-0 min-w-[32px] min-h-[32px] flex items-center justify-center active:scale-95"
-              title="Dismiss error"
-              aria-label="Dismiss error"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
         {/* URL Form */}
         <UrlForm
           onAnalyze={handleAnalyze}
           loading={analyzing}
           onOpenDiscovery={() => setIsDiscoveryOpen(true)}
           trackedPolicies={policies}
+          serverError={analyzeError}
+          onClearServerError={() => setAnalyzeError(null)}
         />
       </section>
 
@@ -849,7 +830,7 @@ export default function Home() {
                     ) : (
                       <>
                         <span className="text-black dark:text-zinc-100 font-semibold">{startIndex + 1}</span>
-                        &ndash;
+                        -
                         <span className="text-black dark:text-zinc-100 font-semibold">{endIndex}</span>
                       </>
                     )}{" "}

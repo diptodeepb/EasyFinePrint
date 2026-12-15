@@ -20,7 +20,7 @@ function formatInline(text) {
     }
 
     if (match[2] && match[3]) {
-      // Markdown link: [text](url) — strictly sanitize href against javascript:/data:/vbscript:
+      // Markdown link: [text](url) - strictly sanitize href against javascript:/data:/vbscript:
       const safeHref = getSafeHref(match[3]);
       if (safeHref) {
         parts.push(

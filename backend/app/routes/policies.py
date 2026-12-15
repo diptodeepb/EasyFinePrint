@@ -4,6 +4,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi.responses import JSONResponse
 from app.schemas.policy import (
     PolicyAnalyzeRequest,
     PolicySelfAnalyzeRequest,
@@ -33,7 +34,22 @@ from app.services.normalizer import (
 )
 from app.services.diff_engine import compute_policy_diff
 from app.services.gemma import analyze_policy_risk, explain_policy_changes, is_ai_configured
-from app.services.url_guard import validate_url, URLValidationError
+from app.services.url_guard import (
+    validate_url,
+    URLValidationError,
+    is_known_directory_url,
+    is_recognized_legal_endpoint,
+    is_legal_directory_url,
+    is_likely_legal_document_text,
+    is_waf_or_bot_challenge,
+    NON_LEGAL_CONTENT_REJECTION_MESSAGE,
+)
+from app.services.discovery import extract_nested_legal_links, generate_canonical_nested_urls
+from app.services.endpoint_discovery import (
+    SiteLegalDiscoveryResult,
+    discover_site_legal_endpoints,
+    is_nested_under_directory,
+)
 from app.legal import get_self_policy, SELF_POLICIES
 from app.db.repositories import repo
 from app.security.auth import require_admin_access
@@ -571,6 +587,265 @@ async def _process_policy_ingestion(
     )
 
 
+class _NonLegalDocumentError(Exception):
+    """Raised when a fetched page does not contain a valid legal document or nested legal endpoints."""
+
+
+class _EndpointMismatchError(Exception):
+    """Raised when a submitted URL does not match discovered legal endpoints on the site."""
+
+    def __init__(self, detail: str, suggested_endpoints: List[str]):
+        super().__init__(detail)
+        self.detail = detail
+        self.suggested_endpoints = suggested_endpoints
+
+
+def _github_blob_to_raw(url_str: str) -> Optional[str]:
+    """Convert a GitHub /blob/<ref>/<path> URL to its raw.githubusercontent.com counterpart."""
+    try:
+        from urllib.parse import urlparse
+        p = urlparse(url_str)
+        host = (p.hostname or "").lower().rstrip(".")
+        if host not in ("github.com", "www.github.com"):
+            return None
+        parts = [seg for seg in (p.path or "").split("/") if seg]
+        if len(parts) >= 5 and parts[2] == "blob":
+            owner, repo_name, _, ref = parts[:4]
+            file_path = "/".join(parts[4:])
+            return f"https://raw.githubusercontent.com/{owner}/{repo_name}/{ref}/{file_path}"
+    except Exception:
+        pass
+    return None
+
+
+async def _verify_site_endpoint_or_reject(
+    raw_url: str,
+    request: Request,
+    *,
+    is_paste: bool = False,
+) -> tuple[SiteLegalDiscoveryResult, List[str]]:
+    """
+    Immediately discover legal endpoints via Sitemap, Wayback CDX, and Active Inspect-Element/JS/Katana.
+    If the site has discovered legal endpoints and raw_url is neither one of them nor a parent directory
+    of nested endpoints (and did not directly yield legal text), reject the request outright.
+    """
+    if is_known_directory_url(raw_url):
+        return SiteLegalDiscoveryResult(), []
+
+    site_disc = await discover_site_legal_endpoints(raw_url)
+    discovered_urls = [e["url"] for e in site_disc.endpoints]
+    nested_urls = [u for u in discovered_urls if is_nested_under_directory(u, raw_url)]
+
+    if not discovered_urls:
+        return site_disc, nested_urls
+
+    canon_input = canonicalize_url(raw_url)
+    canon_final = canonicalize_url(site_disc.target_fetched[1]) if site_disc.target_fetched else canon_input
+    discovered_canons = {canonicalize_url(u) for u in discovered_urls}
+
+    if canon_input in discovered_canons or canon_final in discovered_canons or nested_urls:
+        return site_disc, nested_urls
+
+    # Allow if the target URL itself directly fetched a valid legal document (HTTP 200)
+    # or is a legal directory/sourcetree exposing nested legal document links
+    if site_disc.target_fetched:
+        t_html, t_final, _ = site_disc.target_fetched
+        try:
+            t_title, t_text, _ = extract_policy_content(t_html)
+            if is_likely_legal_document_text(t_text, t_title):
+                return site_disc, nested_urls
+        except ExtractionError:
+            pass
+        if is_legal_directory_url(raw_url) or is_legal_directory_url(t_final):
+            dir_nested = extract_nested_legal_links(t_html, t_final)
+            if dir_nested:
+                return site_disc, dir_nested
+
+    top_suggestions = discovered_urls[:4]
+    if site_disc.target_http_status in (404, 410):
+        reason_detail = f"returned HTTP {site_disc.target_http_status} (page not found)"
+    elif site_disc.target_fetched is not None:
+        reason_detail = "returned a page with no recognizable legal document text or nested legal links"
+    elif site_disc.target_http_status is not None:
+        reason_detail = f"returned HTTP {site_disc.target_http_status} with no legal document or nested endpoints"
+    else:
+        reason_detail = "is not an active legal document or legal directory on this site"
+
+    log_security_event(
+        "tier3_endpoint_mismatch_rejected" if is_paste else "endpoint_mismatch_rejected",
+        severity="INFO",
+        detail=f"URL '{raw_url}' {reason_detail}. Suggestions: {', '.join(top_suggestions)}",
+        request=request,
+    )
+    raise _EndpointMismatchError(
+        detail=f"The URL '{raw_url}' {reason_detail}.",
+        suggested_endpoints=top_suggestions,
+    )
+
+
+async def _resolve_legal_document_from_url(
+    target_url: str,
+    *,
+    depth: int = 0,
+    visited: Optional[set[str]] = None,
+    budget: Optional[List[int]] = None,
+    prefetched: Optional[tuple[str, str, int]] = None,
+    discovered_nested_urls: Optional[List[str]] = None,
+) -> tuple[str, str, str, int, List[str]]:
+    """
+    Fetch target_url (or reuse prefetched HTML) and, when target_url is a legal directory/hub
+    (or returns 404/sparse index content), descend into discovered nested endpoints / DOM links /
+    canonical subpaths to find a valid legal document with extractable legal clauses.
+    Returns (title, extracted_text, canonical_url, status_code, warnings).
+    """
+    if visited is None:
+        visited = set()
+    if budget is None:
+        budget = [6]
+
+    norm_key = target_url.rstrip("/").lower()
+    visited.add(norm_key)
+
+    html = ""
+    canonical_url = target_url
+    status_code = 200
+    fetch_err: Optional[Exception] = None
+
+    if prefetched is not None:
+        html, canonical_url, status_code = prefetched
+        visited.add(canonical_url.rstrip("/").lower())
+    elif discovered_nested_urls and is_legal_directory_url(target_url):
+        # Discovery already inspected the site and found concrete nested endpoints under this directory;
+        # descend directly into the discovered nested endpoints without redundantly re-fetching the directory stub.
+        fetch_err = ExtractionError("Directory resolved via discovered nested endpoints")
+    else:
+        try:
+            html, canonical_url, status_code = await safe_fetch_page(target_url)
+            visited.add(canonical_url.rstrip("/").lower())
+        except ExtractionError as exc:
+            err_msg = str(exc).lower()
+            # Immediately surface SSRF/security rejections
+            if any(kw in err_msg for kw in ("prohibited", "invalid", "ssrf", "blocked", "forbidden", "loopback", "private", "redirect hops", "credentials")):
+                raise
+            fetch_err = exc
+        except Exception as exc:
+            if not is_legal_directory_url(target_url):
+                raise
+            fetch_err = exc
+
+    extracted_title = ""
+    extracted_text = ""
+    extracted_warnings: List[str] = []
+    extract_err: Optional[ExtractionError] = None
+
+    if fetch_err is None:
+        try:
+            extracted_title, extracted_text, extracted_warnings = extract_policy_content(html)
+        except ExtractionError as exc:
+            extract_err = exc
+
+        if (extract_err is not None or len(extracted_text.strip()) < 200) and "/blob/" in target_url.lower():
+            raw_gh_url = _github_blob_to_raw(canonical_url) or _github_blob_to_raw(target_url)
+            if raw_gh_url and raw_gh_url.rstrip("/").lower() not in visited and budget[0] > 0:
+                visited.add(raw_gh_url.rstrip("/").lower())
+                budget[0] -= 1
+                try:
+                    raw_html, _, raw_status = await safe_fetch_page(raw_gh_url)
+                    r_title, r_text, r_warn = extract_policy_content(raw_html)
+                    if is_likely_legal_document_text(r_text, r_title):
+                        return r_title, r_text, canonical_url, raw_status, r_warn
+                except Exception:
+                    pass
+
+    has_legal_text = bool(
+        fetch_err is None
+        and extract_err is None
+        and is_likely_legal_document_text(extracted_text, extracted_title)
+    )
+    is_dir = is_legal_directory_url(canonical_url) or is_legal_directory_url(target_url)
+    nested_dom = extract_nested_legal_links(html, canonical_url) if html else []
+    has_discovered_nested = bool(discovered_nested_urls)
+
+    # Direct legal document found with no need to descend into subdirectories
+    if has_legal_text and not (is_dir and len(extracted_text.strip()) < 900 and (len(nested_dom) >= 1 or has_discovered_nested)):
+        return extracted_title, extracted_text, canonical_url, status_code, extracted_warnings
+
+    # Try nesting into discovered nested URLs, DOM links, or bounded canonical subpaths
+    should_nest = (
+        depth < 2
+        and budget[0] > 0
+        and (
+            has_discovered_nested
+            or is_dir
+            or bool(nested_dom)
+            or (fetch_err is None and not has_legal_text and not is_waf_or_bot_challenge(extracted_text, extracted_title))
+        )
+    )
+
+    if should_nest:
+        candidate_urls: List[str] = []
+        seen_cands: set[str] = set()
+
+        def _push_cand(u: str) -> None:
+            ck = u.rstrip("/").lower()
+            if ck not in seen_cands and ck not in visited:
+                seen_cands.add(ck)
+                candidate_urls.append(u)
+
+        for nu in (discovered_nested_urls or []):
+            _push_cand(nu)
+        for item in nested_dom:
+            _push_cand(item["url"])
+
+        if is_dir and depth == 0 and not candidate_urls:
+            can_explore_canonical = (
+                (fetch_err is not None and any(tok in str(fetch_err).lower() for tok in ("404", "short")))
+                or (fetch_err is None and (extract_err is not None or not has_legal_text or len(extracted_text.strip()) < 900))
+            )
+            if can_explore_canonical:
+                for cu in generate_canonical_nested_urls(canonical_url if fetch_err is None else target_url)[:4]:
+                    _push_cand(cu)
+
+        for cand_url in candidate_urls:
+            if budget[0] <= 0:
+                break
+            ck = cand_url.rstrip("/").lower()
+            if ck in visited:
+                continue
+            budget[0] -= 1
+            try:
+                c_title, c_text, c_canon, c_status, c_warn = await _resolve_legal_document_from_url(
+                    cand_url,
+                    depth=depth + 1,
+                    visited=visited,
+                    budget=budget,
+                )
+                if depth == 0 and c_canon.rstrip("/").lower() != target_url.rstrip("/").lower():
+                    c_warn = [
+                        f"Resolved legal directory '{target_url}' to nested legal document '{c_canon}'."
+                    ] + list(c_warn)
+                return c_title, c_text, c_canon, c_status, c_warn
+            except (_NonLegalDocumentError, ExtractionError):
+                continue
+            except Exception:
+                continue
+
+    # Fall back to current page if it actually had legal text (e.g. a concise /legal page)
+    if has_legal_text:
+        return extracted_title, extracted_text, canonical_url, status_code, extracted_warnings
+
+    # If the initial HTTP fetch itself failed (e.g., 403 WAF / timeout), propagate so Tier 2 Wayback runs
+    if fetch_err is not None:
+        raise fetch_err
+
+    # If server returned a Cloudflare/WAF challenge interstitial, propagate so Tier 2 Wayback runs
+    if is_waf_or_bot_challenge(extracted_text, extracted_title):
+        raise ExtractionError("Target server returned an anti-bot challenge page")
+
+    # Otherwise, the live URL returned HTTP 200 non-legal content (soft-404, login, blog, etc.)
+    raise _NonLegalDocumentError(NON_LEGAL_CONTENT_REJECTION_MESSAGE)
+
+
 @router.post("/analyze", response_model=PolicyResponse)
 async def analyze_policy(req: PolicyAnalyzeRequest, request: Request):
     """
@@ -639,6 +914,17 @@ async def analyze_policy(req: PolicyAnalyzeRequest, request: Request):
             )
             raise HTTPException(status_code=400, detail=str(exc))
 
+        # Enforce recognized legal endpoint validation on pasted URLs
+        ok_legal, legal_reason = is_recognized_legal_endpoint(raw_url)
+        if not ok_legal:
+            log_security_event(
+                "tier3_non_legal_url_rejected",
+                severity="INFO",
+                detail=f"Rejected non-legal URL in paste submission: {legal_reason}",
+                request=request,
+            )
+            raise HTTPException(status_code=400, detail=legal_reason)
+
         # 2. Reject if URL already exists as a system-maintained policy in DB
         system_match = await repo.find_system_policy_by_canonical(canon_raw)
         if system_match:
@@ -649,6 +935,15 @@ async def analyze_policy(req: PolicyAnalyzeRequest, request: Request):
                     f"The URL '{raw_url}' already exists as a system-maintained policy ('{sys_title}'). "
                     "User text paste is reserved for policies that cannot be retrieved automatically by the system."
                 ),
+            )
+
+        # 3. Verify against site's discovered legal endpoints (sitemap / Wayback CDX / DOM / JS / Katana)
+        try:
+            await _verify_site_endpoint_or_reject(raw_url, request, is_paste=True)
+        except _EndpointMismatchError as exc:
+            return JSONResponse(
+                status_code=400,
+                content={"detail": exc.detail, "suggested_endpoints": exc.suggested_endpoints},
             )
 
         if req.title and req.title.strip() and req.title.strip() != "User-Submitted Agreement":
@@ -670,12 +965,48 @@ async def analyze_policy(req: PolicyAnalyzeRequest, request: Request):
         )
 
     # -------------------------------------------------------------
-    # TIER 1: HIGH-FIDELITY LIVE SCRAPING & CLIENT HYDRATION EXTRACTION
+    # PRE-FETCH SECURITY & LEGAL ENDPOINT VALIDATION (VIA URL)
+    # -------------------------------------------------------------
+    try:
+        validate_url(raw_url)
+    except URLValidationError as exc:
+        log_security_event(
+            "ssrf_or_url_blocked",
+            severity="WARNING",
+            detail=str(exc),
+            request=request,
+        )
+        raise HTTPException(status_code=400, detail=sanitize_error_message(exc))
+
+    ok_legal, legal_reason = is_recognized_legal_endpoint(raw_url)
+    if not ok_legal:
+        log_security_event(
+            "non_legal_url_rejected",
+            severity="INFO",
+            detail=f"Rejected non-legal URL: {legal_reason}",
+            request=request,
+        )
+        raise HTTPException(status_code=400, detail=legal_reason)
+
+    # Immediately verify against site legal endpoints via Sitemap, Wayback CDX, and Active DOM/JS/Katana crawl
+    try:
+        site_disc, discovered_nested_urls = await _verify_site_endpoint_or_reject(raw_url, request, is_paste=False)
+    except _EndpointMismatchError as exc:
+        return JSONResponse(
+            status_code=400,
+            content={"detail": exc.detail, "suggested_endpoints": exc.suggested_endpoints},
+        )
+
+    # -------------------------------------------------------------
+    # TIER 1: HIGH-FIDELITY LIVE SCRAPING & NESTED DIR RESOLUTION
     # -------------------------------------------------------------
     tier1_error: Optional[str] = None
     try:
-        html, canonical_url, status_code = await safe_fetch_page(raw_url)
-        title, extracted_text, warnings = extract_policy_content(html)
+        title, extracted_text, canonical_url, status_code, warnings = await _resolve_legal_document_from_url(
+            raw_url,
+            prefetched=site_disc.target_fetched,
+            discovered_nested_urls=discovered_nested_urls,
+        )
         if len(extracted_text.strip()) >= 100:
             return await _process_policy_ingestion(
                 raw_url=raw_url,
@@ -687,6 +1018,8 @@ async def analyze_policy(req: PolicyAnalyzeRequest, request: Request):
                 provenance="live",
                 warnings=warnings,
             )
+    except _NonLegalDocumentError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     except ExtractionError as exc:
         err_msg = str(exc).lower()
         # Immediately reject SSRF, invalid protocols, and prohibited private IPs with HTTP 400
@@ -707,13 +1040,19 @@ async def analyze_policy(req: PolicyAnalyzeRequest, request: Request):
     # -------------------------------------------------------------
     # TIER 2: PUBLIC WEB ARCHIVE AUTO-FALLBACK (WAYBACK MACHINE)
     # -------------------------------------------------------------
-    logger.info("Initiating Tier 2 public archive lookup for %s...", raw_url)
-    wb_result = await fetch_wayback_snapshot(raw_url)
+    skip_wayback_wait = (
+        "wayback_cdx" in site_disc.sources_checked
+        and not site_disc.cdx_has_exact_target
+        and not is_known_directory_url(raw_url)
+    )
+    wb_result = None if skip_wayback_wait else await fetch_wayback_snapshot(raw_url)
+    if not skip_wayback_wait:
+        logger.info("Initiating Tier 2 public archive lookup for %s...", raw_url)
     if wb_result:
         wb_html, wb_archive_url, wb_timestamp = wb_result
         try:
             wb_title, wb_text, wb_warnings = extract_policy_content(wb_html)
-            if len(wb_text.strip()) >= 100:
+            if len(wb_text.strip()) >= 100 and is_likely_legal_document_text(wb_text, wb_title):
                 logger.info("Successfully extracted policy via Tier 2 Wayback snapshot (%s) for %s", wb_timestamp, raw_url)
                 formatted_ts = (
                     f"{wb_timestamp[:4]}-{wb_timestamp[4:6]}-{wb_timestamp[6:8]}"
@@ -762,8 +1101,14 @@ async def analyze_policy(req: PolicyAnalyzeRequest, request: Request):
             )
 
     # -------------------------------------------------------------
-    # ALL TIERS EXHAUSTED: PROMPT USER FOR TIER 3 PASTE
+    # ALL TIERS EXHAUSTED: REJECT 404/MISSING ENDPOINTS OR PROMPT PASTE ON WAF
     # -------------------------------------------------------------
+    if tier1_error and any(code in tier1_error for code in ("404", "410")):
+        raise HTTPException(
+            status_code=422,
+            detail=NON_LEGAL_CONTENT_REJECTION_MESSAGE,
+        )
+
     raise HTTPException(
         status_code=422,
         detail=f"Unable to analyze policy: The origin server prevented automated retrieval ({tier1_error or 'origin challenge'}) and no public archive was available. Please switch to the 'Paste Text' tab to audit this agreement directly.",

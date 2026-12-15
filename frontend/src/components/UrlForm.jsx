@@ -9,7 +9,11 @@ import {
   X,
   FileText,
 } from "lucide-react";
-import { getSafeHref } from "../lib/safeUrl";
+import {
+  getSafeHref,
+  isRecognizedLegalUrl,
+  LEGAL_URL_REJECTION_MESSAGE,
+} from "../lib/safeUrl";
 
 const SAMPLE_POLICIES = [
   {
@@ -114,6 +118,8 @@ export default function UrlForm({
   loading,
   onOpenDiscovery,
   trackedPolicies = [],
+  serverError = null,
+  onClearServerError,
 }) {
   const [mode, setMode] = useState("url"); // 'url' | 'paste'
   const [url, setUrl] = useState("");
@@ -123,6 +129,85 @@ export default function UrlForm({
   const [rawText, setRawText] = useState("");
   const [error, setError] = useState("");
   const [elapsed, setElapsed] = useState(0);
+
+  const serverErrorMsg =
+    typeof serverError === "string" ? serverError : serverError?.message || "";
+  const serverSuggestions =
+    typeof serverError === "object" && Array.isArray(serverError?.suggestions)
+      ? serverError.suggestions
+      : [];
+  const activeError = error || serverErrorMsg;
+
+  const clearErrors = () => {
+    if (error) setError("");
+    if (serverErrorMsg && onClearServerError) onClearServerError();
+  };
+
+  const handleSelectSuggestedUrl = (suggestedUrl) => {
+    clearErrors();
+    setElapsed(0);
+    if (mode === "paste") {
+      setPastedUrl(suggestedUrl);
+      if (rawText.trim().length >= 100) {
+        onAnalyze({
+          url: suggestedUrl,
+          raw_text: rawText.trim(),
+          title: pastedTitle.trim() || deriveTitleFromUrl(suggestedUrl) || "Policy Agreement",
+        });
+      }
+    } else {
+      setUrl(suggestedUrl);
+      onAnalyze(suggestedUrl);
+    }
+  };
+
+  const renderInlineError = () => {
+    if (!activeError) return null;
+    const suggestions = Array.from(
+      new Set(
+        (error ? [] : serverSuggestions)
+          .map((u) => getSafeHref(u))
+          .filter(Boolean),
+      ),
+    ).slice(0, 4);
+    return (
+      <div className="p-3 rounded-lg bg-rose-500/10 dark:bg-rose-100 border border-rose-300 dark:border-black text-rose-800 dark:text-rose-900 text-xs font-mono flex items-start justify-between gap-3 break-words dark:shadow-[2.5px_2.5px_0_0_#000000]">
+        <div className="flex items-start gap-2 min-w-0 flex-1">
+          <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-700 shrink-0 mt-0.5" />
+          <div className="space-y-2 min-w-0">
+            <span>{activeError}</span>
+            {suggestions.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span className="text-[11px] font-semibold text-rose-900 dark:text-rose-950">
+                  Did you mean?
+                </span>
+                {suggestions.map((suggestedUrl) => (
+                  <button
+                    key={suggestedUrl}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleSelectSuggestedUrl(suggestedUrl)}
+                    className="px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 dark:bg-rose-200 dark:hover:bg-rose-300 border border-rose-400/60 dark:border-black text-rose-900 dark:text-rose-950 text-[11px] underline underline-offset-2 cursor-pointer disabled:opacity-50"
+                  >
+                    {suggestedUrl}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={clearErrors}
+          className="text-rose-600 dark:text-rose-700 hover:text-rose-800 dark:hover:text-rose-900 cursor-pointer p-1 -mr-1 rounded-md hover:bg-rose-500/20 dark:hover:bg-rose-500/20 shrink-0 min-w-[28px] min-h-[28px] flex items-center justify-center active:scale-95 transition-colors"
+          title="Dismiss error"
+          aria-label="Dismiss error"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    );
+  };
 
   const systemUrls = useMemo(() => {
     const set = new Set();
@@ -164,7 +249,7 @@ export default function UrlForm({
 
   const handleSubmitUrl = (e) => {
     e.preventDefault();
-    setError("");
+    clearErrors();
 
     const clean = url.trim();
     if (!clean) {
@@ -187,6 +272,11 @@ export default function UrlForm({
       return;
     }
 
+    if (!isRecognizedLegalUrl(safeTarget)) {
+      setError(LEGAL_URL_REJECTION_MESSAGE);
+      return;
+    }
+
     setElapsed(0);
     onAnalyze(safeTarget);
   };
@@ -196,12 +286,13 @@ export default function UrlForm({
     setPastedUrl(newUrl);
 
     if (isSystemUrl(newUrl)) {
+      if (serverError && onClearServerError) onClearServerError();
       setError(
         "This URL already exists as a system-maintained policy. User text paste is reserved for policies that cannot be retrieved automatically. Use the System Maintained tab or URL Link analysis instead.",
       );
       return;
     }
-    if (error) setError("");
+    clearErrors();
 
     if (!userModifiedTitle || !pastedTitle.trim()) {
       const derived = deriveTitleFromUrl(newUrl);
@@ -218,7 +309,7 @@ export default function UrlForm({
 
   const handleSubmitPaste = (e) => {
     e.preventDefault();
-    setError("");
+    clearErrors();
 
     const cleanUrl = pastedUrl.trim();
     if (!cleanUrl) {
@@ -238,6 +329,11 @@ export default function UrlForm({
       setError(
         "Enter a valid URL (starting with https://, http://, or / without embedded credentials)",
       );
+      return;
+    }
+
+    if (!isRecognizedLegalUrl(safePastedTarget)) {
+      setError(LEGAL_URL_REJECTION_MESSAGE);
       return;
     }
 
@@ -280,7 +376,7 @@ export default function UrlForm({
 
   const handleSelectSample = (sampleUrl) => {
     setUrl(sampleUrl);
-    setError("");
+    clearErrors();
   };
 
   const getActiveSelfUrl = (path) => {
@@ -293,7 +389,7 @@ export default function UrlForm({
   const handleTestSelfPolicy = (path) => {
     const fullUrl = getActiveSelfUrl(path);
     setUrl(fullUrl);
-    setError("");
+    clearErrors();
     onAnalyze(fullUrl);
   };
 
@@ -306,7 +402,7 @@ export default function UrlForm({
             type="button"
             onClick={() => {
               setMode("url");
-              setError("");
+              clearErrors();
             }}
             className={`px-3 py-1.5 rounded-md text-xs font-mono transition-all cursor-pointer flex items-center gap-1.5 ${
               mode === "url"
@@ -321,7 +417,7 @@ export default function UrlForm({
             type="button"
             onClick={() => {
               setMode("paste");
-              setError("");
+              clearErrors();
             }}
             className={`px-3 py-1.5 rounded-md text-xs font-mono transition-all cursor-pointer flex items-center gap-1.5 ${
               mode === "paste"
@@ -351,7 +447,7 @@ export default function UrlForm({
                   value={url}
                   onChange={(e) => {
                     setUrl(e.target.value);
-                    if (error) setError("");
+                    clearErrors();
                   }}
                   disabled={loading}
                   maxLength={2048}
@@ -366,7 +462,7 @@ export default function UrlForm({
                     type="button"
                     onClick={() => {
                       setUrl("");
-                      if (error) setError("");
+                      clearErrors();
                     }}
                     className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[#78716c] hover:text-[#1c1917] dark:text-zinc-500 dark:hover:text-zinc-950 transition-colors cursor-pointer"
                     title="Clear URL input"
@@ -434,23 +530,7 @@ export default function UrlForm({
               </div>
             )}
 
-            {error && (
-              <div className="p-3 rounded-lg bg-rose-500/10 dark:bg-rose-100 border border-rose-300 dark:border-black text-rose-800 dark:text-rose-900 text-xs font-mono flex items-center justify-between gap-3 break-words dark:shadow-[2.5px_2.5px_0_0_#000000]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-700 shrink-0" />
-                  <span>{error}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setError("")}
-                  className="text-rose-600 dark:text-rose-700 hover:text-rose-800 dark:hover:text-rose-900 cursor-pointer p-1 -mr-1 rounded-md hover:bg-rose-500/20 dark:hover:bg-rose-500/20 shrink-0 min-w-[28px] min-h-[28px] flex items-center justify-center active:scale-95 transition-colors"
-                  title="Dismiss error"
-                  aria-label="Dismiss error"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
+            {renderInlineError()}
 
             {/* Quick samples and discovery */}
             <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#5c5549] dark:text-zinc-600">
@@ -544,7 +624,7 @@ export default function UrlForm({
                         if (!userModifiedTitle) {
                           setPastedTitle("");
                         }
-                        if (error) setError("");
+                        clearErrors();
                       }}
                       className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-[#78716c] hover:text-[#1c1917] dark:text-zinc-500 dark:hover:text-zinc-950 transition-colors cursor-pointer"
                       title="Clear Policy URL"
@@ -584,7 +664,7 @@ export default function UrlForm({
                       onClick={() => {
                         setPastedTitle("");
                         setUserModifiedTitle(false);
-                        if (error) setError("");
+                        clearErrors();
                       }}
                       className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-[#78716c] hover:text-[#1c1917] dark:text-zinc-500 dark:hover:text-zinc-950 transition-colors cursor-pointer"
                       title="Clear Agreement Title"
@@ -615,7 +695,7 @@ export default function UrlForm({
                   value={rawText}
                   onChange={(e) => {
                     setRawText(e.target.value);
-                    if (error) setError("");
+                    clearErrors();
                   }}
                   disabled={loading}
                   rows={7}
@@ -628,7 +708,7 @@ export default function UrlForm({
                     type="button"
                     onClick={() => {
                       setRawText("");
-                      if (error) setError("");
+                      clearErrors();
                     }}
                     className="absolute top-2.5 right-2.5 z-10 px-2 py-0.5 rounded bg-[#e8dfd0] hover:bg-[#ded4c0] text-[#1c1917] hover:text-black text-[10px] font-mono dark:bg-zinc-950 dark:hover:bg-zinc-800 dark:text-zinc-100 dark:hover:text-white cursor-pointer btn-3d-sm"
                     title="Clear agreement text body"
@@ -650,21 +730,7 @@ export default function UrlForm({
               </span>
             </div>
 
-            {error && (
-              <div className="p-3 rounded-lg bg-rose-500/10 dark:bg-rose-100 border border-rose-300 dark:border-black text-rose-800 dark:text-rose-900 text-xs font-mono flex items-center justify-between gap-3 break-words dark:shadow-[2.5px_2.5px_0_0_#000000]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-700 shrink-0" />
-                  <span>{error}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setError("")}
-                  className="text-rose-600 hover:text-rose-800 dark:text-rose-700 dark:hover:text-rose-900 cursor-pointer p-1 -mr-1 rounded-md hover:bg-rose-500/20 dark:hover:bg-rose-500/20 shrink-0"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
+            {renderInlineError()}
 
             <button
               type="submit"

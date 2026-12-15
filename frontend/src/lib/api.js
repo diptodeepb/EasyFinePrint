@@ -48,6 +48,7 @@ async function fetchJson(endpoint, options = {}, timeoutMs = 90000) {
 
     if (!response.ok) {
       let errorDetail = `Request failed with status ${response.status}`;
+      let suggestions = [];
       try {
         const errData = await response.json();
         if (errData.detail) {
@@ -63,10 +64,16 @@ async function fetchJson(endpoint, options = {}, timeoutMs = 90000) {
         } else if (errData.message) {
           errorDetail = errData.message;
         }
+        if (Array.isArray(errData.suggested_endpoints)) {
+          suggestions = errData.suggested_endpoints.slice(0, 4);
+        }
       } catch {
         // Use fallback errorDetail
       }
-      throw new Error(errorDetail);
+      const apiErr = new Error(errorDetail);
+      apiErr.isApiError = true;
+      apiErr.suggestions = suggestions;
+      throw apiErr;
     }
 
     return response.json();
@@ -81,6 +88,12 @@ async function fetchJson(endpoint, options = {}, timeoutMs = 90000) {
     }
     if (/failed to fetch/i.test(msg) || /networkerror/i.test(msg) || /load failed/i.test(msg)) {
       throw new Error('Unable to connect to the server. Please check your network connection.');
+    }
+    // Preserve structured backend validation/rejection messages (which intentionally include target & discovered URLs)
+    if (err.isApiError) {
+      const preservedErr = new Error(msg.trim() || 'Request failed');
+      preservedErr.suggestions = Array.isArray(err.suggestions) ? err.suggestions : [];
+      throw preservedErr;
     }
     msg = msg.replace(/https?:\/\/[^\s/$.?#].[^\s]*/gi, '').trim();
     throw new Error(msg || 'Request failed');

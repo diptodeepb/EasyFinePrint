@@ -14,7 +14,15 @@ from typing import List, Dict, Any, Optional, Tuple
 from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 import httpx
-from app.services.url_guard import validate_url, resolve_and_verify_hostname, URLValidationError
+from app.services.url_guard import (
+    validate_url,
+    resolve_and_verify_hostname,
+    is_recognized_legal_endpoint,
+    is_legal_directory_url,
+    URLValidationError,
+)
+from app.services.normalizer import canonicalize_url
+from app.services.endpoint_discovery import discover_site_legal_endpoints
 from app.services.known_directory import KNOWN_DIRECTORY, DIRECTORY_ALIASES, search_known_directory
 
 logger = logging.getLogger("easyfineprint.discovery")
@@ -203,6 +211,9 @@ async def crawl_homepage_for_policy_links(base_url: str) -> List[Dict[str, str]]
                     clean_full_url = f"{clean_full_url}?{parsed_full.query}"
 
                 if clean_full_url.startswith(("http://", "https://")) and clean_full_url not in seen_urls:
+                    ok_legal, _ = is_recognized_legal_endpoint(clean_full_url)
+                    if not ok_legal:
+                        continue
                     # Validate full URL against SSRF
                     try:
                         p_target = validate_url(clean_full_url)
@@ -327,6 +338,10 @@ async def search_engine_fallback(query: str, seen_urls: set[str]) -> List[Dict[s
                     if any(agg in p_target.netloc for agg in ("duckduckgo.com", "google.com", "bing.com", "yahoo.com", "youtube.com")):
                         continue
 
+                    ok_legal, _ = is_recognized_legal_endpoint(href)
+                    if not ok_legal:
+                        continue
+
                     if href not in seen_urls:
                         seen_urls.add(href)
                         title_text = _normalize_title(a.get_text(), default_title="Official Legal Policy")
@@ -348,6 +363,49 @@ async def search_engine_fallback(query: str, seen_urls: set[str]) -> List[Dict[s
     return discovered
 
 
+def _derive_discovery_title(url: str) -> str:
+    """Build a readable legal document title from a discovered endpoint URL."""
+    try:
+        p = urlparse(url)
+        host = (p.hostname or "").lower().replace("www.", "")
+        parts = [pt for pt in host.split(".") if pt]
+        brand = parts[-2].capitalize() if len(parts) >= 2 else (parts[0].capitalize() if parts else "")
+        path_l = (p.path or "").lower()
+        if "privacy" in path_l:
+            doc_type = "Privacy Policy"
+        elif "cookie" in path_l:
+            doc_type = "Cookie Policy"
+        elif "acceptable" in path_l or "aup" in path_l:
+            doc_type = "Acceptable Use Policy"
+        elif "eula" in path_l:
+            doc_type = "End User License Agreement"
+        elif "user-agreement" in path_l or "user_agreement" in path_l:
+            doc_type = "User Agreement"
+        elif "terms" in path_l or "tos" in path_l:
+            doc_type = "Terms of Service"
+        elif "legal" in path_l:
+            doc_type = "Legal Notices & Terms"
+        elif "license" in path_l or "licence" in path_l:
+            doc_type = "License Agreement"
+        else:
+            doc_type = "Legal Policy"
+        return f"{brand} {doc_type}".strip()[:200]
+    except Exception:
+        return "Legal Policy"
+
+
+def _first_resolvable_probe_url(probe_urls: List[str]) -> Optional[str]:
+    """Return the first URL in probe_urls whose hostname resolves cleanly via public DNS."""
+    for u in probe_urls:
+        try:
+            p = validate_url(u)
+            resolve_and_verify_hostname(p.hostname)
+            return u
+        except URLValidationError:
+            continue
+    return None
+
+
 async def discover_policy_urls(query: str, max_candidates: int = MAX_DISCOVERY_CANDIDATES) -> Dict[str, Any]:
     """
     Discover candidate official Terms of Service, Privacy Policy, and User Agreement URLs for a company.
@@ -355,6 +413,7 @@ async def discover_policy_urls(query: str, max_candidates: int = MAX_DISCOVERY_C
     2. Searches the authoritative known directory (covering 438+ major companies with 869+ verified documents).
     3. If unknown or insufficient candidates found: dynamically auto-finds policies via:
        - Multi-TLD domain guessing & homepage DOM crawling.
+       - Parallel Sitemap, Wayback CDX, DOM inspect, JS LinkFinder & Katana discovery.
        - Direct canonical legal path probing (/terms, /privacy).
        - Live search engine fallback.
     4. Prioritizes, deduplicates, and restricts the results up to max_candidates.
@@ -378,13 +437,24 @@ async def discover_policy_urls(query: str, max_candidates: int = MAX_DISCOVERY_C
 
     candidates: List[Dict[str, str]] = []
     seen_urls: set[str] = set()
+    seen_canons: set[str] = set()
+
+    def _add_candidate(item: Dict[str, str]) -> None:
+        u = item.get("url", "")
+        if not u or u in seen_urls:
+            return
+        cu = canonicalize_url(u)
+        if cu and cu in seen_canons:
+            return
+        seen_urls.add(u)
+        if cu:
+            seen_canons.add(cu)
+        candidates.append(item)
 
     # 2. Check authoritative known directory
     known_results = search_known_directory(clean_q)
     for item in known_results:
-        if item["url"] not in seen_urls:
-            seen_urls.add(item["url"])
-            candidates.append(item)
+        _add_candidate(item)
 
     # 3. Dynamic Auto-Find if not found in directory or fewer than 2 candidates
     if len(candidates) < 2:
@@ -393,7 +463,7 @@ async def discover_policy_urls(query: str, max_candidates: int = MAX_DISCOVERY_C
         # Determine target base URLs
         if clean_q.startswith(("http://", "https://")):
             probe_urls.append(clean_q)
-        elif "." in clean_q and not " " in clean_q:
+        elif "." in clean_q and " " not in clean_q:
             probe_urls.extend([f"https://{clean_q}", f"https://www.{clean_q}"])
         else:
             clean_domain = re.sub(r"[^a-z0-9\-]", "", clean_q)
@@ -411,27 +481,46 @@ async def discover_policy_urls(query: str, max_candidates: int = MAX_DISCOVERY_C
             if discovered:
                 responsive_base_url = target
                 for d in discovered:
-                    if d["url"] not in seen_urls:
-                        seen_urls.add(d["url"])
-                        candidates.append(d)
+                    _add_candidate(d)
             if len(candidates) >= 4:
                 break
 
-        # Step 3B: Canonical legal endpoint probing if responsive base URL was found
-        if responsive_base_url:
+        # Step 3B: Full Sitemap + Wayback CDX + Inspect-Element/JS/Katana discovery on the go
+        site_target = responsive_base_url or _first_resolvable_probe_url(probe_urls)
+        if site_target and len(candidates) < 2:
+            site_disc = await discover_site_legal_endpoints(site_target)
+            source_labels = {
+                "sitemap": "Discovered via site sitemap",
+                "wayback_cdx": "Verified via Wayback CDX archive",
+                "dom_inspect": "Extracted via DOM inspection",
+                "js_linkfinder": "Extracted via JS LinkFinder",
+                "katana": "Discovered via Katana crawl",
+            }
+            for ep in site_disc.endpoints:
+                ep_url = ep["url"]
+                ok_legal, _ = is_recognized_legal_endpoint(ep_url)
+                if not ok_legal:
+                    continue
+                src = ep.get("source", "discovery")
+                host_label = urlparse(ep_url).hostname or urlparse(site_target).hostname or ""
+                _add_candidate({
+                    "title": _derive_discovery_title(ep_url),
+                    "url": ep_url,
+                    "snippet": f"{source_labels.get(src, 'Discovered legal endpoint')} ({host_label})",
+                    "source": src,
+                })
+
+        # Step 3C: Canonical legal endpoint probing if still sparse
+        if responsive_base_url and len(candidates) < 2:
             canonical_discovered = await probe_canonical_endpoints(responsive_base_url, seen_urls)
             for d in canonical_discovered:
-                if d["url"] not in seen_urls:
-                    seen_urls.add(d["url"])
-                    candidates.append(d)
+                _add_candidate(d)
 
-        # Step 3C: Search engine fallback if candidates are still sparse
+        # Step 3D: Search engine fallback if candidates are still sparse
         if len(candidates) < 2:
             search_discovered = await search_engine_fallback(clean_q, seen_urls)
             for d in search_discovered:
-                if d["url"] not in seen_urls:
-                    seen_urls.add(d["url"])
-                    candidates.append(d)
+                _add_candidate(d)
 
     # Prioritize and order policies (Terms -> Privacy -> Cookies / Other)
     ordered_candidates = _prioritize_policies(candidates)
@@ -447,3 +536,154 @@ async def discover_policy_urls(query: str, max_candidates: int = MAX_DISCOVERY_C
         "cached": False,
         "total": len(restricted_candidates),
     }
+
+
+def _same_site_host(base_host: str, cand_host: str) -> bool:
+    """Return True if candidate host is the same host or a subdomain sharing the same root domain."""
+    b = (base_host or "").lower().rstrip(".")
+    c = (cand_host or "").lower().rstrip(".")
+    if b.startswith("www."):
+        b = b[4:]
+    if c.startswith("www."):
+        c = c[4:]
+    if not b or not c:
+        return False
+    if b == c:
+        return True
+    b_parts = b.split(".")
+    c_parts = c.split(".")
+    if len(b_parts) >= 2 and len(c_parts) >= 2:
+        return b_parts[-2:] == c_parts[-2:]
+    return False
+
+
+def extract_nested_legal_links(html: str, base_url: str, max_links: int = 12) -> List[Dict[str, str]]:
+    """
+    Extract and rank recognized legal document links nested inside a directory/hub/sourcetree page.
+    Restricts links to the same site/domain and enforces structural SSRF & legal-endpoint checks.
+    """
+    if not html or not base_url:
+        return []
+
+    try:
+        base_parsed = urlparse(base_url)
+    except Exception:
+        return []
+
+    base_host = (base_parsed.hostname or "").lower().rstrip(".")
+    base_path = (base_parsed.path or "/").rstrip("/").lower()
+    base_norm = base_url.rstrip("/").lower()
+
+    # For repository /tree/ URLs (e.g. /owner/repo/tree/main/legal), also match /owner/repo/blob/main/legal
+    tree_blob_prefix = ""
+    if "/tree/" in base_path:
+        tree_blob_prefix = base_path.replace("/tree/", "/blob/", 1)
+
+    soup = BeautifulSoup(html[:MAX_DISCOVERY_BYTES], "html.parser")
+    raw_candidates: List[Tuple[int, Dict[str, str]]] = []
+    seen: set[str] = set()
+
+    for a in soup.find_all("a", href=True):
+        href = (a.get("href") or "").strip()
+        if not href or href.startswith(("#", "javascript:", "mailto:", "tel:")):
+            continue
+
+        full_url = urljoin(base_url, href)
+        try:
+            p = validate_url(full_url)
+        except URLValidationError:
+            continue
+
+        cand_host = (p.hostname or "").lower().rstrip(".")
+        if not _same_site_host(base_host, cand_host):
+            continue
+
+        clean_full_url = f"{p.scheme}://{p.netloc}{p.path}"
+        if p.query and not any(utm in p.query.lower() for utm in ("utm_", "ref=", "source=")):
+            clean_full_url = f"{clean_full_url}?{p.query}"
+
+        if clean_full_url.rstrip("/").lower() == base_norm or clean_full_url in seen:
+            continue
+
+        ok_legal, _ = is_recognized_legal_endpoint(clean_full_url)
+        if not ok_legal:
+            continue
+
+        seen.add(clean_full_url)
+        cand_path = (p.path or "/").rstrip("/").lower()
+        text = _normalize_title(a.get_text(separator=" ", strip=True), default_title="Legal Document")
+
+        # Prioritize links nested inside the directory/sourcetree and leaf docs over directories
+        priority_bonus = 0
+        if base_path and base_path != "/" and (
+            cand_path.startswith(base_path + "/")
+            or (tree_blob_prefix and cand_path.startswith(tree_blob_prefix + "/"))
+        ):
+            priority_bonus -= 20
+        if not is_legal_directory_url(clean_full_url):
+            priority_bonus -= 10
+        if "/blob/" in cand_path:
+            priority_bonus -= 5
+
+        raw_candidates.append((priority_bonus, {"title": text, "url": clean_full_url}))
+
+    if not raw_candidates:
+        return []
+
+    # Sort first by standard policy ranking (Terms -> Privacy -> Cookies -> Other), then directory/leaf affinity
+    policy_ranked = _prioritize_policies([item for _, item in raw_candidates])
+    bonus_by_url = {item["url"]: bonus for bonus, item in raw_candidates}
+    policy_order = {item["url"]: idx for idx, item in enumerate(policy_ranked)}
+
+    sorted_items = sorted(
+        [item for _, item in raw_candidates],
+        key=lambda it: (bonus_by_url.get(it["url"], 0), policy_order.get(it["url"], 999)),
+    )
+    return sorted_items[:max_links]
+
+
+def generate_canonical_nested_urls(base_url: str) -> List[str]:
+    """
+    Generate likely canonical nested legal document URLs inside a legal directory or domain
+    (e.g., https://example.com/legal -> /legal/terms, /legal/privacy, /legal/terms-of-service, ...).
+    """
+    try:
+        parsed = validate_url(base_url)
+    except URLValidationError:
+        return []
+
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    dir_path = (parsed.path or "").rstrip("/")
+    base_norm = base_url.rstrip("/").lower()
+
+    sub_slugs = (
+        "/terms",
+        "/terms-of-service",
+        "/terms-of-use",
+        "/privacy",
+        "/privacy-policy",
+        "/user-agreement",
+        "/eula",
+        "/cookies",
+    )
+
+    candidates: List[str] = []
+    seen: set[str] = set()
+
+    def _add(u: str) -> None:
+        key = u.rstrip("/").lower()
+        if key != base_norm and key not in seen:
+            seen.add(key)
+            candidates.append(u)
+
+    # 1. Nested subpaths under the directory (skip /tree/ repos since GitHub uses /blob/)
+    if dir_path and "/tree/" not in dir_path.lower():
+        for slug in sub_slugs:
+            _add(f"{origin}{dir_path}{slug}")
+
+    # 2. Root canonical fallbacks if URL is a top-level legal dir or legal subdomain root
+    if dir_path.lower() in ("", "/legal", "/policies", "/policy", "/site-policy") or is_legal_directory_url(base_url):
+        for slug in ("/terms", "/privacy", "/terms-of-service", "/privacy-policy"):
+            _add(f"{origin}{slug}")
+
+    return candidates

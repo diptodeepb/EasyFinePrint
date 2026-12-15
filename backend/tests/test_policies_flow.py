@@ -1,9 +1,10 @@
 """Integration tests for policy tracking, rechecking, and history lifecycle."""
 import uuid
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 import pytest
 from httpx import ASGITransport, AsyncClient
 from app.main import app
+from app.services.endpoint_discovery import SiteLegalDiscoveryResult
 from app.services.extractor import ExtractionError
 from app.routes import policies as policies_mod
 
@@ -743,6 +744,163 @@ async def test_whitespace_only_and_oscillating_duplicate_snapshots_ignored_and_d
             assert chk.status_code == 200
             assert chk.json()["status"] == "unchanged"
             assert len((await client.get(f"/api/policies/{pol_id}/snapshots")).json()) == 2
+
+
+@pytest.mark.asyncio
+async def test_rejects_non_legal_urls_for_both_url_and_paste():
+    """Verify non-legal URLs are rejected outright for both URL Link and User Pasted modes."""
+    valid_body = (
+        "Acme Terms of Service. All disputes shall be resolved through binding individual arbitration. "
+        "You may cancel your subscription at any time in your account settings."
+    )
+    non_legal_urls = [
+        "https://example.com",
+        "https://example.com/",
+        "https://example.com/pricing",
+        "https://example.com/blog/company-update",
+        "https://github.com/torvalds/linux",
+        "https://en.wikipedia.org/wiki/Cat",
+        "https://reddit.com/r/privacy",
+    ]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for bad_url in non_legal_urls:
+            # 1. Via URL mode
+            resp_url = await client.post("/api/policies/analyze", json={"url": bad_url})
+            assert resp_url.status_code == 400, f"Expected 400 for URL mode {bad_url}, got {resp_url.status_code}"
+            assert "valid legal document url" in resp_url.json()["detail"].lower()
+
+            # 2. User Pasted mode
+            resp_paste = await client.post(
+                "/api/policies/analyze",
+                json={"url": bad_url, "raw_text": valid_body},
+            )
+            assert resp_paste.status_code == 400, f"Expected 400 for Paste mode {bad_url}, got {resp_paste.status_code}"
+            assert "valid legal document url" in resp_paste.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_directory_and_sourcetree_nesting_resolves_legal_findings():
+    """Verify /legal directory and GitHub /tree/ sourcetree URLs nest into available paths to extract findings."""
+    slug = uuid.uuid4().hex[:8]
+    dir_url = f"https://hub-{slug}.example/legal"
+    nested_terms_url = f"https://hub-{slug}.example/legal/terms-of-service"
+
+    dir_html = """<!DOCTYPE html>
+    <html><head><title>Legal Center</title></head><body>
+    <nav>
+      <h1>Legal Center</h1>
+      <ul>
+        <li><a href="/legal/privacy-policy">Privacy Policy</a></li>
+        <li><a href="/legal/terms-of-service">Terms of Service</a></li>
+      </ul>
+    </nav>
+    </body></html>"""
+
+    nested_terms_html = """<!DOCTYPE html>
+    <html><head><title>HubCo Terms of Service</title></head><body><main>
+    <h1>HubCo Terms of Service</h1>
+    <p>Effective Date: November 1, 2026.</p>
+    <p>All disputes arising under this agreement shall be settled by mandatory binding individual arbitration.</p>
+    <p>Subscriptions automatically renew every month unless cancelled 48 hours prior to renewal.</p>
+    </main></body></html>"""
+
+    async def mock_fetch(u):
+        if u.rstrip("/") == dir_url:
+            return dir_html, dir_url, 200
+        if u.rstrip("/") == nested_terms_url:
+            return nested_terms_html, nested_terms_url, 200
+        raise ExtractionError("Target server returned HTTP status 404")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        with patch("app.routes.policies.discover_site_legal_endpoints", new=AsyncMock(return_value=SiteLegalDiscoveryResult())), \
+             patch("app.routes.policies.safe_fetch_page", side_effect=mock_fetch):
+            resp = await client.post("/api/policies/analyze", json={"url": dir_url})
+            assert resp.status_code == 200, resp.text
+            data = resp.json()
+            assert data["canonical_url"] == nested_terms_url
+            assert "HubCo Terms of Service" in data["title"]
+            assert any("Resolved legal directory" in w for w in data["warnings"])
+            assert data["latest_analysis"] is not None
+
+    # Also test GitHub sourcetree /tree/main/legal -> /blob/main/legal/TERMS.md
+    tree_url = f"https://github.com/acme-{slug}/platform/tree/main/legal"
+    blob_url = f"https://github.com/acme-{slug}/platform/blob/main/legal/TERMS.md"
+    tree_html = f"""<!DOCTYPE html>
+    <html><head><title>legal directory</title></head><body>
+      <a href="/acme-{slug}/platform/blob/main/legal/README.md">README.md</a>
+      <a href="/acme-{slug}/platform/blob/main/legal/TERMS.md">TERMS.md</a>
+    </body></html>"""
+    blob_html = """<!DOCTYPE html>
+    <html><head><title>TERMS.md</title></head><body><main>
+    <h1>Platform Terms of Service</h1>
+    <p>Effective Date: December 1, 2026.</p>
+    <p>By using this software you agree to binding individual arbitration and waiver of class action lawsuits.</p>
+    <p>We disclaim all warranties and limit liability to the maximum extent permitted by law.</p>
+    </main></body></html>"""
+
+    async def mock_gh_fetch(u):
+        if u.rstrip("/") == tree_url:
+            return tree_html, tree_url, 200
+        if u.rstrip("/") == blob_url:
+            return blob_html, blob_url, 200
+        raise ExtractionError("Target server returned HTTP status 404")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        with patch("app.routes.policies.discover_site_legal_endpoints", new=AsyncMock(return_value=SiteLegalDiscoveryResult())), \
+             patch("app.routes.policies.safe_fetch_page", side_effect=mock_gh_fetch):
+            resp_gh = await client.post("/api/policies/analyze", json={"url": tree_url})
+            assert resp_gh.status_code == 200, resp_gh.text
+            data_gh = resp_gh.json()
+            assert data_gh["canonical_url"] == blob_url
+            assert data_gh["latest_analysis"] is not None
+
+
+@pytest.mark.asyncio
+async def test_directory_404_falls_back_to_canonical_nested_legal_subpath():
+    """Verify that when /legal returns 404, canonical nested paths (/legal/terms) are checked."""
+    slug = uuid.uuid4().hex[:8]
+    dir_url = f"https://canon-{slug}.example/legal"
+    nested_url = f"https://canon-{slug}.example/legal/terms"
+
+    terms_html = """<!DOCTYPE html>
+    <html><head><title>Canon Terms of Service</title></head><body><main>
+    <h1>Canon Terms of Service</h1>
+    <p>Effective Date: October 1, 2026.</p>
+    <p>All disputes shall be resolved via binding arbitration under Delaware governing law.</p>
+    <p>You may terminate your account at any time; fees paid are non-refundable.</p>
+    </main></body></html>"""
+
+    async def mock_fetch(u):
+        if u.rstrip("/") == nested_url:
+            return terms_html, nested_url, 200
+        raise ExtractionError("Target server returned HTTP status 404")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        with patch("app.routes.policies.discover_site_legal_endpoints", new=AsyncMock(return_value=SiteLegalDiscoveryResult())), \
+             patch("app.routes.policies.safe_fetch_page", side_effect=mock_fetch):
+            resp = await client.post("/api/policies/analyze", json={"url": dir_url})
+            assert resp.status_code == 200, resp.text
+            assert resp.json()["canonical_url"] == nested_url
+
+
+@pytest.mark.asyncio
+async def test_rejects_live_non_legal_document_at_legal_endpoint():
+    """Verify that if a /terms URL serves non-legal content (e.g. bakery page / soft 404), it is rejected outright."""
+    slug = uuid.uuid4().hex[:8]
+    bad_page_url = f"https://notlegal-{slug}.example/terms"
+    bakery_html = """<!DOCTYPE html>
+    <html><head><title>Fresh Sourdough Bakery</title></head><body><main>
+    <h1>Welcome to Fresh Sourdough Bakery</h1>
+    <p>Preheat your oven to 450 degrees Fahrenheit and bake fresh sourdough loaves every morning.</p>
+    <p>Visit our storefront daily from 7am to 5pm for croissants, bagels, and artisanal pastries.</p>
+    </main></body></html>"""
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        with patch("app.routes.policies.discover_site_legal_endpoints", new=AsyncMock(return_value=SiteLegalDiscoveryResult())), \
+             patch("app.routes.policies.safe_fetch_page", return_value=(bakery_html, bad_page_url, 200)):
+            resp = await client.post("/api/policies/analyze", json={"url": bad_page_url})
+            assert resp.status_code == 422
+            assert "legal document" in resp.json()["detail"].lower()
 
 
 

@@ -4,6 +4,9 @@ from app.services.url_guard import (
     validate_url,
     is_ip_allowed,
     resolve_and_verify_hostname,
+    is_recognized_legal_endpoint,
+    is_legal_directory_url,
+    is_likely_legal_document_text,
     URLValidationError,
 )
 
@@ -91,3 +94,79 @@ def test_resolve_hostname_handles_oserror_and_unicode_error(monkeypatch):
 
     with pytest.raises(URLValidationError, match="Missing hostname"):
         resolve_and_verify_hostname("")
+
+
+def test_recognized_legal_endpoints_accepted():
+    valid_urls = [
+        "/terms",
+        "/privacy",
+        "https://example.com/legal",
+        "https://example.com/terms",
+        "https://example.com/privacy",
+        "https://example.com/terms-of-service",
+        "https://example.com/privacy-policy",
+        "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
+        "https://www.spotify.com/legal/end-user-agreement/",
+        "https://redditinc.com/policies/user-agreement",
+        "https://github.com/org/repo/blob/main/docs/TERMS_OF_USE.md",
+        "https://github.com/org/repo/blob/main/LICENSE",
+        "https://github.com/org/repo/tree/main/legal",
+        "https://policies.google.com/",
+        "https://privacy.thewaltdisneycompany.com/en/",
+        "https://www.amazon.com/gp/help/customer/display.html?nodeId=GLSBYFE9MGKKQWW4",
+    ]
+    for url in valid_urls:
+        ok, reason = is_recognized_legal_endpoint(url)
+        assert ok, f"Expected legal URL to be accepted ({url}): {reason}"
+
+
+def test_non_legal_urls_rejected():
+    invalid_urls = [
+        "https://google.com",
+        "https://example.com/",
+        "https://example.com/about",
+        "https://example.com/pricing",
+        "https://example.com/blog/hello-world",
+        "https://example.com/products/terminal",
+        "https://allrecipes.com/recipe/10813/best-chocolate-chip-cookies/",
+        "https://github.com/torvalds/linux",
+        "https://github.com/torvalds/linux/tree/master/kernel",
+        "https://github.com/facebook/react/issues/123",
+        "https://en.wikipedia.org/wiki/Cat",
+        "https://en.wikipedia.org/wiki/Privacy_policy",
+        "https://reddit.com/r/privacy",
+        "https://youtube.com/watch?v=dQw4w9WgXcQ",
+        "https://example.com/search?q=privacy",
+        "https://chatgpt.com/27738009/the-brave-new-world-of-privacy-and-artificial-intelligence",
+        "https://example.com/2025/05/why-privacy-matters-in-ai",
+        "/about",
+    ]
+    for url in invalid_urls:
+        ok, _ = is_recognized_legal_endpoint(url)
+        assert not ok, f"Expected non-legal URL to be rejected: {url}"
+
+
+def test_legal_directory_detection():
+    assert is_legal_directory_url("https://example.com/legal") is True
+    assert is_legal_directory_url("https://example.com/policies/") is True
+    assert is_legal_directory_url("https://github.com/org/repo/tree/main/legal") is True
+    assert is_legal_directory_url("https://policies.google.com/") is True
+    assert is_legal_directory_url("https://example.com/terms") is False
+    assert is_legal_directory_url("https://github.com/org/repo/blob/main/LICENSE") is False
+
+
+def test_is_likely_legal_document_text():
+    legal_sample = (
+        "Terms of Service. Effective Date: January 1, 2026. "
+        "All disputes shall be resolved through binding arbitration and you waive class action rights. "
+        "We limit liability to the maximum extent permitted by governing law."
+    )
+    assert is_likely_legal_document_text(legal_sample, "Acme Terms of Service") is True
+
+    non_legal_samples = [
+        ("Chocolate Chip Cookies", "Preheat oven to 350F. Mix butter, brown sugar, granulated sugar, eggs, vanilla, flour, baking soda, and chocolate chips."),
+        ("404 Not Found", "Sorry, the page you are looking for could not be found on our server. Please return to the homepage."),
+        ("Sign In", "Welcome back! Enter your email address and password to log in to your account dashboard."),
+    ]
+    for title, body in non_legal_samples:
+        assert is_likely_legal_document_text(body, title) is False
