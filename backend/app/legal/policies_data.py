@@ -67,6 +67,7 @@ def get_self_policy_dict(key: str) -> Dict[str, Any]:
                 "https://easyfineprint.vercel.app/privacy",
                 "http://localhost:5173/privacy",
                 "http://127.0.0.1:5173/privacy",
+                "http://[::1]:5173/privacy",
                 "easyfineprint://privacy",
                 "easyfineprint:privacy",
             ],
@@ -84,6 +85,7 @@ def get_self_policy_dict(key: str) -> Dict[str, Any]:
             "https://easyfineprint.vercel.app/terms",
             "http://localhost:5173/terms",
             "http://127.0.0.1:5173/terms",
+            "http://[::1]:5173/terms",
             "easyfineprint://terms",
             "easyfineprint:terms",
         ],
@@ -151,7 +153,7 @@ def get_self_policy(key_or_url: str) -> Optional[Dict[str, Any]]:
     if not netloc:
         return get_self_policy_dict(target_key)
 
-    # Domain match: strictly allow configured base origin host, localhost, 127.0.0.1, or configured ALLOWED_ORIGIN_REGEX
+    # Domain match: strictly allow configured base origin host, localhost, 127.0.0.1, ::1, or configured ALLOWED_ORIGIN_REGEX
     hostname = (parsed.hostname or "").lower().rstrip(".")
     base_host = (urlparse(get_base_url()).hostname or "").lower().rstrip(".")
     origin_with_scheme = f"{parsed.scheme.lower()}://{hostname}" if parsed.scheme else f"https://{hostname}"
@@ -163,7 +165,7 @@ def get_self_policy(key_or_url: str) -> Optional[Dict[str, Any]]:
             matches_allowed_regex = False
     if (
         (base_host and hostname == base_host)
-        or hostname in ("localhost", "127.0.0.1", "easyfineprint.vercel.app")
+        or hostname in ("localhost", "127.0.0.1", "::1", "easyfineprint.vercel.app")
         or bool(_RE_EFP_VERCEL_HOST.match(hostname))
         or matches_allowed_regex
     ):

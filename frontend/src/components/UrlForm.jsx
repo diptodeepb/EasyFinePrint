@@ -22,12 +22,12 @@ const SAMPLE_POLICIES = [
   },
   { name: "Discord Terms", url: "https://discord.com/terms" },
   {
-    name: "Reddit Agreement",
-    url: "https://redditinc.com/policies/user-agreement",
-  },
-  {
     name: "Spotify Terms",
     url: "https://www.spotify.com/legal/end-user-agreement/",
+  },
+  {
+    name: "Google Privacy",
+    url: "https://policies.google.com/privacy",
   },
 ];
 
@@ -152,7 +152,10 @@ export default function UrlForm({
         onAnalyze({
           url: suggestedUrl,
           raw_text: rawText.trim(),
-          title: pastedTitle.trim() || deriveTitleFromUrl(suggestedUrl) || "Policy Agreement",
+          title:
+            pastedTitle.trim() ||
+            deriveTitleFromUrl(suggestedUrl) ||
+            "Policy Agreement",
         });
       }
     } else {
@@ -532,35 +535,46 @@ export default function UrlForm({
 
             {renderInlineError()}
 
-            {/* Quick samples and discovery */}
-            <div className="pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#5c5549] dark:text-zinc-600">
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-2 w-full sm:w-auto">
-                <span className="text-[#78716c] dark:text-zinc-600 text-[11px] font-mono shrink-0">
-                  Samples:
+            {/* OR Lookup by company name */}
+            <div className="pt-0.5 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
+              <div className="flex items-center gap-3 sm:shrink-0">
+                <span className="h-px flex-1 bg-[#d5cbba] dark:bg-[#c2b7a3] sm:hidden" />
+                <span className="text-[11px] font-mono font-medium uppercase tracking-wider text-[#78716c] dark:text-[#5c5549] shrink-0">
+                  OR
                 </span>
-                <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-1.5 w-full sm:w-auto">
-                  {SAMPLE_POLICIES.map((item) => (
-                    <button
-                      key={item.name}
-                      type="button"
-                      onClick={() => handleSelectSample(item.url)}
-                      disabled={loading}
-                      className="w-full sm:w-auto justify-center px-2.5 py-1.5 sm:py-0.5 rounded-md bg-[#e8dfd0] dark:bg-zinc-950 hover:bg-[#ded4c0] dark:hover:bg-zinc-800 active:bg-[#d5cbba] dark:active:bg-black text-[#1c1917] dark:text-[#faf5ec] hover:text-black dark:hover:text-white cursor-pointer text-xs sm:text-[11px] min-h-[34px] sm:min-h-0 flex items-center text-center font-mono btn-3d-sm"
-                    >
-                      <span>{item.name}</span>
-                    </button>
-                  ))}
-                </div>
+                <span className="h-px flex-1 bg-[#d5cbba] dark:bg-[#c2b7a3] sm:hidden" />
               </div>
 
               <button
                 type="button"
                 onClick={onOpenDiscovery}
-                className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-[#1c1917] dark:text-[#faf5ec] hover:text-black dark:hover:text-white dark:sm:text-[#292524] dark:sm:hover:text-black active:text-black text-xs sm:text-[11px] cursor-pointer w-full sm:w-auto py-1.5 sm:py-0 rounded-md sm:rounded-none bg-[#e8dfd0] dark:bg-zinc-950 sm:bg-transparent dark:sm:bg-transparent btn-3d-sm sm:border-0 sm:shadow-none sm:hover:translate-x-0 sm:hover:translate-y-0 sm:active:translate-x-0 sm:active:translate-y-0 min-h-[34px] sm:min-h-0 font-mono"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-1.5 rounded-lg bg-[#fffdf8] hover:bg-[#f5eedf] active:bg-[#e8dfd0] dark:bg-[#f5eedf] dark:hover:bg-[#faf5ec] dark:active:bg-[#e8dfd0] text-[#1c1917] dark:text-[#1c1917] text-xs font-mono font-medium cursor-pointer min-h-[42px] sm:min-h-[36px] btn-3d-secondary shrink-0"
               >
-                <Search className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-[#78716c] dark:text-zinc-300 dark:sm:text-zinc-600 shrink-0" />
+                <Search className="w-3.5 h-3.5 text-[#5c5549] dark:text-[#443e35] shrink-0" />
                 <span>Lookup by company name</span>
               </button>
+
+              <span className="hidden sm:block h-px flex-1 bg-[#d5cbba] dark:bg-[#c2b7a3]" />
+            </div>
+
+            {/* Quick samples */}
+            <div className="pt-1 flex flex-col sm:flex-row sm:items-center gap-2 text-xs text-[#5c5549] dark:text-zinc-600">
+              <span className="text-[#78716c] dark:text-zinc-600 text-[11px] font-mono shrink-0">
+                Samples:
+              </span>
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-1.5 w-full sm:w-auto">
+                {SAMPLE_POLICIES.map((item) => (
+                  <button
+                    key={item.name}
+                    type="button"
+                    onClick={() => handleSelectSample(item.url)}
+                    disabled={loading}
+                    className="w-full sm:w-auto justify-center px-2.5 py-1.5 sm:py-0.5 rounded-md bg-[#e8dfd0] dark:bg-zinc-950 hover:bg-[#ded4c0] dark:hover:bg-zinc-800 active:bg-[#d5cbba] dark:active:bg-black text-[#1c1917] dark:text-[#faf5ec] hover:text-black dark:hover:text-white cursor-pointer text-xs sm:text-[11px] min-h-[34px] sm:min-h-0 flex items-center text-center font-mono btn-3d-sm"
+                  >
+                    <span>{item.name}</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Self-Policy Verification */}
@@ -758,13 +772,13 @@ export default function UrlForm({
         )}
 
         {/* Scope / Privacy note */}
-        <div className="mt-4 pt-3 border-t border-[#d5cbba] dark:border-[#c9beaa] flex items-center gap-2 text-[11px] text-[#5c5549] dark:text-[#443e35] font-mono leading-relaxed">
-          <Shield className="w-3.5 h-3.5 text-[#78716c] dark:text-zinc-600 shrink-0" />
+        <p className="mt-3 flex items-start sm:items-center gap-1.5 text-[10px] text-[#78716c]/85 dark:text-[#5c5549]/80 font-mono leading-snug">
+          <Shield className="w-3 h-3 shrink-0 opacity-75 mt-0.5 sm:mt-0" />
           <span>
             Supports public Terms &amp; Privacy Policies. Analyzed statelessly
             without storing personal data.
           </span>
-        </div>
+        </p>
       </div>
     </div>
   );

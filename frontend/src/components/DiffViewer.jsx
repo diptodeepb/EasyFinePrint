@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   Minus,
@@ -7,19 +7,16 @@ import {
   AlignJustify,
   Check,
   Loader2,
-  ChevronUp,
-  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
 } from 'lucide-react';
 import {
   computeInlineDiff,
   buildFullSourceBlocks,
   expandChangesToSeparateHunks,
 } from '../lib/textDiff';
-import {
-  computeActiveChangeIndex,
-  getStickyHeaderBottom,
-  isControlsBarScrolledPast,
-} from '../lib/diffScroll';
+import { getStickyHeaderBottom } from '../lib/diffScroll';
 
 function useIsMobile() {
   const [isMobile, setIsMobile] = useState(() => {
@@ -166,9 +163,12 @@ function ChangeExplanationFooter({ chg }) {
   );
 }
 
-function ChangeJumpControl({ activeIdx, total, onJump, compact = false }) {
+function ChangeJumpControl({ activeIdx, total, onStep, compact = false }) {
   if (total === 0) return null;
-  const displayIdx = Math.min(activeIdx + 1, total);
+  const safeIdx = Math.min(Math.max(activeIdx, 0), total - 1);
+  const displayIdx = safeIdx + 1;
+  const isFirst = safeIdx <= 0;
+  const isLast = safeIdx >= total - 1;
 
   return (
     <div
@@ -181,21 +181,23 @@ function ChangeJumpControl({ activeIdx, total, onJump, compact = false }) {
       <div className="flex items-center gap-1.5">
         <button
           type="button"
-          onClick={() => onJump(-1)}
-          className="min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 rounded bg-[#faf5ec] hover:bg-[#e8dfd0] active:bg-[#ded6c6] dark:bg-zinc-950 dark:hover:bg-black dark:active:bg-black text-[#1c1917] dark:text-[#faf5ec] dark:border-black btn-3d-sm cursor-pointer flex items-center justify-center"
+          onClick={() => onStep(-1)}
+          disabled={isFirst}
+          className="min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 rounded bg-[#faf5ec] hover:bg-[#e8dfd0] active:bg-[#ded6c6] dark:bg-zinc-950 dark:hover:bg-black dark:active:bg-black text-[#1c1917] dark:text-[#faf5ec] dark:border-black btn-3d-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center"
           aria-label="Previous change"
           title="Previous change"
         >
-          <ChevronUp className="w-3.5 h-3.5" />
+          <ChevronLeft className="w-3.5 h-3.5" />
         </button>
         <button
           type="button"
-          onClick={() => onJump(1)}
-          className="min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 rounded bg-[#faf5ec] hover:bg-[#e8dfd0] active:bg-[#ded6c6] dark:bg-zinc-950 dark:hover:bg-black dark:active:bg-black text-[#1c1917] dark:text-[#faf5ec] dark:border-black btn-3d-sm cursor-pointer flex items-center justify-center"
+          onClick={() => onStep(1)}
+          disabled={isLast}
+          className="min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 p-1.5 sm:p-1 rounded bg-[#faf5ec] hover:bg-[#e8dfd0] active:bg-[#ded6c6] dark:bg-zinc-950 dark:hover:bg-black dark:active:bg-black text-[#1c1917] dark:text-[#faf5ec] dark:border-black btn-3d-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center"
           aria-label="Next change"
           title="Next change"
         >
-          <ChevronDown className="w-3.5 h-3.5" />
+          <ChevronRight className="w-3.5 h-3.5" />
         </button>
       </div>
     </div>
@@ -220,15 +222,11 @@ export default function DiffViewer({
   const [viewMode, setViewMode] = useState('side-by-side');
   const [viewFullSource, setViewFullSource] = useState(false);
   const [activeChangeIdx, setActiveChangeIdx] = useState(0);
-  const [hasJumped, setHasJumped] = useState(false);
-  const [toolbarInView, setToolbarInView] = useState(true);
+  const [navScrollRequest, setNavScrollRequest] = useState({ seq: 0, target: 'bottom' });
 
   const controlsBarRef = useRef(null);
   const cardsContainerRef = useRef(null);
-  const changeCardRefs = useRef([]);
-  const activeChangeIdxRef = useRef(0);
-  const programmaticScrollRef = useRef(false);
-  const programmaticTimersRef = useRef({ idle: null, max: null });
+  const paginationNavRef = useRef(null);
 
   // Mobile always uses unified diff; desktop/tablet allows Side by side (default) or Unified
   const effectiveViewMode = isMobile ? 'unified' : viewMode;
@@ -261,27 +259,6 @@ export default function DiffViewer({
     [separateChanges, filter],
   );
 
-  const clearProgrammaticScroll = useCallback(() => {
-    const timers = programmaticTimersRef.current;
-    if (timers.idle !== null) {
-      clearTimeout(timers.idle);
-      timers.idle = null;
-    }
-    if (timers.max !== null) {
-      clearTimeout(timers.max);
-      timers.max = null;
-    }
-    programmaticScrollRef.current = false;
-  }, []);
-
-  const scheduleProgrammaticIdleEnd = useCallback(() => {
-    const timers = programmaticTimersRef.current;
-    if (timers.idle !== null) {
-      clearTimeout(timers.idle);
-    }
-    timers.idle = setTimeout(clearProgrammaticScroll, 140);
-  }, [clearProgrammaticScroll]);
-
   const canViewFullSource = Boolean(
     !fullSourceUnavailableReason &&
       ((oldSnapshotId && newSnapshotId) || (oldFullText !== null && newFullText !== null)),
@@ -289,12 +266,7 @@ export default function DiffViewer({
 
   const handleToggleFullSource = (e) => {
     const checked = e.target.checked;
-    clearProgrammaticScroll();
     setViewFullSource(checked);
-    setHasJumped(false);
-    if (checked) {
-      setToolbarInView(true);
-    }
     if (checked && (oldFullText === null || newFullText === null) && onRequestFullSource) {
       onRequestFullSource();
     }
@@ -307,185 +279,73 @@ export default function DiffViewer({
     return buildFullSourceBlocks(oldFullText, newFullText, changes);
   }, [viewFullSource, oldFullText, newFullText, changes]);
 
-  const syncFromViewport = useCallback(
-    ({ fromUserScroll = false } = {}) => {
-      if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const safeActiveIdx =
+    filteredChanges.length > 0
+      ? Math.min(Math.max(activeChangeIdx, 0), filteredChanges.length - 1)
+      : 0;
 
-      const headerBottom = getStickyHeaderBottom(document);
-      const controlsEl = controlsBarRef.current;
-      if (controlsEl) {
-        const controlsRect = controlsEl.getBoundingClientRect();
-        setToolbarInView(!isControlsBarScrolledPast(controlsRect, headerBottom));
-      }
+  const goToChange = (nextIdx, scrollTarget = 'bottom') => {
+    const total = filteredChanges.length;
+    if (total === 0) return;
+    const clamped = Math.min(Math.max(nextIdx, 0), total - 1);
+    if (clamped === safeActiveIdx) return;
+    setActiveChangeIdx(clamped);
+    setNavScrollRequest((prev) => ({ seq: prev.seq + 1, target: scrollTarget }));
+  };
 
-      if (programmaticScrollRef.current) return;
+  useEffect(() => {
+    if (navScrollRequest.seq === 0 || viewFullSource) return undefined;
+    if (typeof window === 'undefined' || typeof document === 'undefined') return undefined;
 
-      const total = filteredChanges.length;
-      if (total === 0) return;
-
-      const rects = changeCardRefs.current
-        .slice(0, total)
-        .map((el) => (el ? el.getBoundingClientRect() : null));
-
-      const viewportHeight = window.innerHeight || document.documentElement?.clientHeight || 0;
-      const scrollY =
-        window.scrollY ?? window.pageYOffset ?? document.documentElement?.scrollTop ?? 0;
+    const rafId = window.requestAnimationFrame(() => {
+      const viewportHeight =
+        window.visualViewport?.height || window.innerHeight || document.documentElement?.clientHeight || 0;
+      const scrollY = window.scrollY ?? window.pageYOffset ?? document.documentElement?.scrollTop ?? 0;
       const docHeight = Math.max(
         document.documentElement?.scrollHeight || 0,
         document.body?.scrollHeight || 0,
       );
       const maxScroll = Math.max(0, docHeight - viewportHeight);
 
-      const nextIdx = computeActiveChangeIndex(rects, {
-        headerBottom,
-        viewportHeight,
-        scrollY,
-        maxScroll,
-      });
-
-      if (nextIdx !== activeChangeIdxRef.current) {
-        activeChangeIdxRef.current = nextIdx;
-        setActiveChangeIdx(nextIdx);
-        if (fromUserScroll) {
-          setHasJumped(false);
+      if (navScrollRequest.target === 'top') {
+        const controlsEl = controlsBarRef.current;
+        if (!controlsEl) return;
+        const headerBottom = getStickyHeaderBottom(document);
+        const rect = controlsEl.getBoundingClientRect();
+        // Keep the top "Change X of Y" bar visible: scroll only if obscured or out of view.
+        if (rect.top < headerBottom || rect.bottom > viewportHeight) {
+          const targetY = Math.min(
+            maxScroll,
+            Math.max(0, scrollY + rect.top - headerBottom - 12),
+          );
+          if (Math.abs(targetY - scrollY) >= 2) {
+            window.scrollTo({ top: targetY, behavior: 'smooth' });
+          }
         }
-      }
-    },
-    [filteredChanges.length],
-  );
-
-  useEffect(() => {
-    const total = filteredChanges.length;
-    changeCardRefs.current.length = total;
-
-    if (viewFullSource || total === 0) {
-      clearProgrammaticScroll();
-      return undefined;
-    }
-
-    let rafId = null;
-    let pendingUserScroll = false;
-
-    const scheduleSync = (fromUserScroll = false) => {
-      pendingUserScroll = pendingUserScroll || fromUserScroll;
-      if (rafId !== null) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = null;
-        const userScrolled = pendingUserScroll;
-        pendingUserScroll = false;
-        syncFromViewport({ fromUserScroll: userScrolled });
-      });
-    };
-
-    const onScroll = () => {
-      if (programmaticScrollRef.current) {
-        scheduleProgrammaticIdleEnd();
-      }
-      scheduleSync(!programmaticScrollRef.current);
-    };
-
-    const onResize = () => {
-      scheduleSync(false);
-    };
-
-    const onScrollEnd = () => {
-      if (programmaticScrollRef.current) {
-        clearProgrammaticScroll();
-      }
-    };
-
-    const onUserInterrupt = (e) => {
-      if (!programmaticScrollRef.current) return;
-      const target = e?.target;
-      if (typeof Element !== 'undefined' && target instanceof Element && target.closest('[data-diff-jump-control]')) {
         return;
       }
-      clearProgrammaticScroll();
-      scheduleSync(true);
-    };
 
-    const onKeyDown = (e) => {
-      if (!programmaticScrollRef.current) return;
-      if (
-        e.key === 'ArrowUp' ||
-        e.key === 'ArrowDown' ||
-        e.key === 'PageUp' ||
-        e.key === 'PageDown' ||
-        e.key === 'Home' ||
-        e.key === 'End' ||
-        e.key === ' '
-      ) {
-        clearProgrammaticScroll();
-        scheduleSync(true);
+      const navEl = paginationNavRef.current;
+      if (!navEl) return;
+      const rect = navEl.getBoundingClientRect();
+      const bottomPadding = 24;
+      const targetY = Math.min(
+        maxScroll,
+        Math.max(0, scrollY + rect.bottom - viewportHeight + bottomPadding),
+      );
+      if (Math.abs(targetY - scrollY) >= 2) {
+        window.scrollTo({ top: targetY, behavior: 'smooth' });
       }
-    };
+    });
 
-    scheduleSync(false);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [navScrollRequest, viewFullSource]);
 
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('scrollend', onScrollEnd, { passive: true });
-    window.addEventListener('resize', onResize, { passive: true });
-    window.visualViewport?.addEventListener('resize', onResize, { passive: true });
-    window.addEventListener('wheel', onUserInterrupt, { passive: true });
-    window.addEventListener('touchstart', onUserInterrupt, { passive: true });
-    window.addEventListener('pointerdown', onUserInterrupt, { passive: true });
-    window.addEventListener('keydown', onKeyDown);
-
-    let resizeObserver = null;
-    if (typeof ResizeObserver !== 'undefined' && cardsContainerRef.current) {
-      resizeObserver = new ResizeObserver(onResize);
-      resizeObserver.observe(cardsContainerRef.current);
-    }
-
-    return () => {
-      if (rafId !== null) {
-        window.cancelAnimationFrame(rafId);
-      }
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('scrollend', onScrollEnd);
-      window.removeEventListener('resize', onResize);
-      window.visualViewport?.removeEventListener('resize', onResize);
-      window.removeEventListener('wheel', onUserInterrupt);
-      window.removeEventListener('touchstart', onUserInterrupt);
-      window.removeEventListener('pointerdown', onUserInterrupt);
-      window.removeEventListener('keydown', onKeyDown);
-      resizeObserver?.disconnect();
-      clearProgrammaticScroll();
-    };
-  }, [
-    viewFullSource,
-    filteredChanges.length,
-    effectiveViewMode,
-    filter,
-    syncFromViewport,
-    clearProgrammaticScroll,
-    scheduleProgrammaticIdleEnd,
-  ]);
-
-  const jumpToChange = (delta) => {
-    const total = filteredChanges.length;
-    if (total === 0) return;
-    const currentIdx = Math.min(activeChangeIdxRef.current, total - 1);
-    const nextIdx = (currentIdx + delta + total) % total;
-    activeChangeIdxRef.current = nextIdx;
-    setActiveChangeIdx(nextIdx);
-    setHasJumped(true);
-
-    clearProgrammaticScroll();
-    programmaticScrollRef.current = true;
-    programmaticTimersRef.current.idle = setTimeout(clearProgrammaticScroll, 220);
-    programmaticTimersRef.current.max = setTimeout(clearProgrammaticScroll, 1500);
-
-    const el = changeCardRefs.current[nextIdx];
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    } else {
-      clearProgrammaticScroll();
-    }
+  const stepChange = (delta, scrollTarget = 'bottom') => {
+    goToChange(safeActiveIdx + delta, scrollTarget);
   };
 
-  const showFloatingJumpBar =
-    !viewFullSource && !toolbarInView && filteredChanges.length > 0;
+  const activeChange = filteredChanges[safeActiveIdx] || null;
 
   return (
     <div className="space-y-4">
@@ -518,11 +378,8 @@ export default function DiffViewer({
                 key={type}
                 type="button"
                 onClick={() => {
-                  clearProgrammaticScroll();
                   setFilter(type);
-                  activeChangeIdxRef.current = 0;
                   setActiveChangeIdx(0);
-                  setHasJumped(false);
                 }}
                 className={`px-3 sm:px-2.5 py-1.5 sm:py-1 rounded text-xs font-mono capitalize whitespace-nowrap cursor-pointer min-h-[36px] sm:min-h-0 flex items-center justify-center ${
                   filter === type
@@ -613,9 +470,9 @@ export default function DiffViewer({
           {/* Change navigation controls shown by default (not in View full source) */}
           {!viewFullSource && filteredChanges.length > 0 && (
             <ChangeJumpControl
-              activeIdx={activeChangeIdx}
+              activeIdx={safeActiveIdx}
               total={filteredChanges.length}
-              onJump={jumpToChange}
+              onStep={(delta) => stepChange(delta, 'top')}
               compact={isMobile}
             />
           )}
@@ -762,69 +619,108 @@ export default function DiffViewer({
           No changes match the selected filter.
         </div>
       ) : (
-        <div ref={cardsContainerRef} className="space-y-3.5">
-          {filteredChanges.map((chg, idx) => {
-            const isFocused = hasJumped && idx === activeChangeIdx;
-            return (
-              <div
-                key={chg.change_id}
-                ref={(el) => {
-                  changeCardRefs.current[idx] = el;
-                }}
-                className={`panel card-3d-sm rounded-lg overflow-hidden transition-shadow ${
-                  isFocused ? 'ring-1 ring-amber-500/70 dark:ring-amber-400/60' : ''
-                }`}
-              >
-                {/* Header Bar */}
-                <div className="px-3 sm:px-4 py-2.5 sm:py-2 bg-[#faf5ec] dark:bg-[#e8dfd0] border-b border-[#d5cbba] dark:border-black flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span className="text-[#78716c] dark:text-[#5c5549] font-semibold">{chg.change_id}</span>
-                    <ChangeTypeBadge changeType={chg.change_type} />
-                  </div>
+        <div ref={cardsContainerRef} className="space-y-3.5 [overflow-anchor:none]">
+          {activeChange && (
+            <div
+              key={`${activeChange.change_id}-${safeActiveIdx}`}
+              className="panel card-3d-sm rounded-lg overflow-hidden"
+            >
+              {/* Header Bar */}
+              <div className="px-3 sm:px-4 py-2.5 sm:py-2 bg-[#faf5ec] dark:bg-[#e8dfd0] border-b border-[#d5cbba] dark:border-black flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="text-[#78716c] dark:text-[#5c5549] font-semibold">
+                    {activeChange.change_id}
+                  </span>
+                  <ChangeTypeBadge changeType={activeChange.change_type} />
+                </div>
 
-                  {chg.significance && chg.significance !== 'uncertain' && (
-                    <span className="text-[11px] text-[#5c5549] dark:text-[#443e35] capitalize bg-[#ece5d8] dark:bg-[#f5eedf] px-2 py-0.5 rounded border border-[#d5cbba] dark:border-black">
-                      {chg.significance} significance
+                {activeChange.significance && activeChange.significance !== 'uncertain' && (
+                  <span className="text-[11px] text-[#5c5549] dark:text-[#443e35] capitalize bg-[#ece5d8] dark:bg-[#f5eedf] px-2 py-0.5 rounded border border-[#d5cbba] dark:border-black">
+                    {activeChange.significance} significance
+                  </span>
+                )}
+              </div>
+
+              {/* Column Sub-headers for Side by side (desktop/tablet only) */}
+              {effectiveViewMode === 'side-by-side' && (
+                <div className="grid grid-cols-2 divide-x divide-[#d5cbba] dark:divide-black bg-[#f5eedf]/70 dark:bg-[#ece3d3] border-b border-[#d5cbba] dark:border-black text-[10px] font-mono uppercase tracking-wider text-[#78716c] dark:text-[#5c5549]">
+                  <div className="px-3 py-1">Previous</div>
+                  <div className="px-3 py-1">Updated</div>
+                </div>
+              )}
+
+              {/* Neutral diff container with inline red/green highlights */}
+              <ChangeDiffContent
+                oldText={activeChange.old_text || ''}
+                newText={activeChange.new_text || ''}
+                viewMode={effectiveViewMode}
+              />
+
+              {/* Explanation section */}
+              <ChangeExplanationFooter chg={activeChange} />
+            </div>
+          )}
+
+          {/* In-place chronological pagination bar */}
+          {filteredChanges.length > 1 && (
+            <nav
+              ref={paginationNavRef}
+              aria-label="Diff change pagination"
+              className="p-3 sm:px-4 sm:py-3 rounded-lg bg-[#faf5ec] dark:bg-[#e8dfd0] card-3d-sm grid grid-cols-2 sm:flex sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4"
+            >
+              <div className="col-span-2 sm:order-2 flex flex-col gap-1.5 sm:flex-1 sm:max-w-[240px] sm:mx-auto">
+                <div className="flex items-center justify-between sm:justify-center gap-2 text-[11px] font-mono text-[#5c5549] dark:text-[#443e35]">
+                  <span>
+                    Diff {safeActiveIdx + 1} of {filteredChanges.length}
+                  </span>
+                  {safeActiveIdx >= filteredChanges.length - 1 && (
+                    <span className="text-[10px] uppercase tracking-wider text-[#78716c] dark:text-[#5c5549] sm:hidden">
+                      End of report
                     </span>
                   )}
                 </div>
-
-                {/* Column Sub-headers for Side by side (desktop/tablet only) */}
-                {effectiveViewMode === 'side-by-side' && (
-                  <div className="grid grid-cols-2 divide-x divide-[#d5cbba] dark:divide-black bg-[#f5eedf]/70 dark:bg-[#ece3d3] border-b border-[#d5cbba] dark:border-black text-[10px] font-mono uppercase tracking-wider text-[#78716c] dark:text-[#5c5549]">
-                    <div className="px-3 py-1">Previous</div>
-                    <div className="px-3 py-1">Updated</div>
-                  </div>
-                )}
-
-                {/* Neutral diff container with inline red/green highlights */}
-                <ChangeDiffContent
-                  oldText={chg.old_text || ''}
-                  newText={chg.new_text || ''}
-                  viewMode={effectiveViewMode}
-                />
-
-                {/* Explanation section */}
-                <ChangeExplanationFooter chg={chg} />
+                <div className="w-full h-1.5 rounded-full bg-[#e5ddcf] dark:bg-[#dad0be] border border-[#d5cbba] dark:border-black overflow-hidden">
+                  <div
+                    className="h-full bg-[#1c1917] dark:bg-zinc-950 transition-all duration-200"
+                    style={{
+                      width: `${((safeActiveIdx + 1) / filteredChanges.length) * 100}%`,
+                    }}
+                  />
+                </div>
               </div>
-            );
-          })}
-        </div>
-      )}
 
-      {/* Floating Change Navigator when scrolled down in default separate-diffs view */}
-      {showFloatingJumpBar && (
-        <div
-          className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] left-4 sm:left-1/2 sm:-translate-x-1/2 z-40 max-w-[calc(100vw-5.5rem)] px-2.5 py-1.5 rounded-full bg-[#faf5ec]/95 dark:bg-zinc-950/95 backdrop-blur-sm border border-[#1c1917] dark:border-black card-3d-sm flex items-center gap-2"
-          role="navigation"
-          aria-label="Diff change navigation"
-        >
-          <ChangeJumpControl
-            activeIdx={activeChangeIdx}
-            total={filteredChanges.length}
-            onJump={jumpToChange}
-            compact
-          />
+              <button
+                type="button"
+                onClick={() => stepChange(-1)}
+                disabled={safeActiveIdx <= 0}
+                className="sm:order-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-1.5 rounded-lg bg-[#faf5ec] hover:bg-[#e8dfd0] active:bg-[#ded6c6] dark:bg-[#f5eedf] dark:hover:bg-[#faf5ec] dark:active:bg-[#e8dfd0] text-[#1c1917] dark:text-[#1c1917] text-xs font-mono font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-h-[42px] sm:min-h-[36px] btn-3d-sm shrink-0"
+              >
+                <ChevronLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span>Previous</span>
+              </button>
+
+              {safeActiveIdx < filteredChanges.length - 1 ? (
+                <button
+                  type="button"
+                  onClick={() => stepChange(1)}
+                  aria-label={`View more: next diff (${safeActiveIdx + 2} of ${filteredChanges.length})`}
+                  className="sm:order-3 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-1.5 rounded-lg bg-[#1c1917] hover:bg-[#292524] active:bg-black text-[#faf5ec] dark:bg-zinc-950 dark:hover:bg-zinc-900 dark:active:bg-black dark:text-[#faf5ec] border border-[#1c1917] dark:border-zinc-950 text-xs font-mono font-medium cursor-pointer min-h-[42px] sm:min-h-[36px] btn-3d-primary shrink-0"
+                >
+                  <span>View more</span>
+                  <ChevronRight className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => goToChange(0)}
+                  className="sm:order-3 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-1.5 rounded-lg bg-[#1c1917] hover:bg-[#292524] active:bg-black text-[#faf5ec] dark:bg-zinc-950 dark:hover:bg-zinc-900 dark:active:bg-black dark:text-[#faf5ec] border border-[#1c1917] dark:border-zinc-950 text-xs font-mono font-medium cursor-pointer min-h-[42px] sm:min-h-[36px] btn-3d-primary shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                  <span>Back to first</span>
+                </button>
+              )}
+            </nav>
+          )}
         </div>
       )}
     </div>

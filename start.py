@@ -147,6 +147,8 @@ def find_backend_python() -> str:
                     [path, "-c", "import uvicorn, fastapi, trafilatura"],
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                 )
                 if res.returncode == 0:
                     return os.path.abspath(path)
@@ -195,6 +197,8 @@ def main():
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=1,
         )
         procs.append(backend_proc)
@@ -209,6 +213,8 @@ def main():
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=1,
         )
         procs.append(frontend_proc)
