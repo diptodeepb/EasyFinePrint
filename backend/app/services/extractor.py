@@ -143,6 +143,8 @@ async def _fetch_via_node_fallback(target_url: str, byte_limit: int, timeout_sec
                 [node_path, "-e", js_fetcher, current_url, str(timeout_sec), str(byte_limit)],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=timeout_sec + 2,
                 env=_minimal_subprocess_env(),
             )
@@ -438,6 +440,8 @@ def evaluate_inline_scripts_with_node(html: str) -> str:
                 [node_path, "--disallow-code-generation-from-strings", "--max-old-space-size=64", "-e", runner_js, script_txt],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=2.5,
                 env=_minimal_subprocess_env(),
             )
