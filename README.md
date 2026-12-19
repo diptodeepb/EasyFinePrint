@@ -33,7 +33,7 @@
 
 EasyFinePrint separates deterministic evidence from probabilistic AI interpretation:
 
-- **Deterministic Facts & Permanent History**: `trafilatura` / `BeautifulSoup` / SPA hydration extraction, SHA-256 and whitespace-folded hashing, permanent historical snapshots (`v1`, `v2`, ...) that ignore whitespace-only edits, chronological Diff Change Reports (`#1`, `#2`, ...), and `difflib` paragraph/word diffs.
+- **Deterministic Facts & Permanent History**: `trafilatura` / `BeautifulSoup` / SPA hydration extraction, canonical U.S./English locale pinning for geo-sensitive endpoints (matching Vercel's default U.S. function region), SHA-256 and whitespace-folded hashing, permanent historical snapshots (`v1`, `v2`, ...) that ignore whitespace-only and invisible-char edits, newest-first Diff Change Reports (4 per page), and in-place single-diff `difflib` stepping (plus continuous `View full source` scroll).
 - **Evidence-Grounded AI**: Single-pass clause extraction via Cloudflare Workers AI (`@cf/google/gemma-4-26b-a4b-it`). Every finding requires a verbatim `exact_excerpt` verified against the source text, and unsupported claims are dropped server-side.
 - **4-Tier Ingestion & Legal Endpoint Verification**: Pre-ingestion legal endpoint guard (for both URL Link and Paste Text), parallel Sitemap / Wayback CDX / DOM+JS / Katana site verification with up to 4 `"Did you mean?"` suggestions, nested legal directory resolution, (1) Live fetch + SPA hydration, (2) Wayback Machine archive fallback, (3) User-pasted text with immutable `user_pasted` provenance, and (4) Database baseline fallback.
 - **Zero-Cost Discovery**: Instant search across 438+ curated services (869+ policy URLs) with Sitemap, Wayback CDX, DOM/JS LinkFinder, and optional Katana discovery fallback.
@@ -99,9 +99,9 @@ python3 start.py
 ## Testing & Verification
 
 ```bash
-# Backend dependency & test suite (131 passed, 1 live-model test skipped offline)
+# Backend dependency & test suite (134 passed offline; exclude live-model test)
 backend/.venv/bin/pip check
-backend/.venv/bin/pytest backend/tests/ -v
+backend/.venv/bin/pytest backend/tests/ --ignore=backend/tests/test_gemma_live.py -v
 
 # Frontend lint, unit tests, and production build
 npm --prefix frontend run lint
@@ -116,7 +116,7 @@ npm --prefix frontend run build
 - **Option A (Two Projects, Recommended)**: Deploy `backend/` (`backend/vercel.json`) and `frontend/` (`frontend/vercel.json`) separately. Set `VITE_API_URL` on the frontend project; set `MONGODB_URI`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `FRONTEND_ORIGIN`, and `ENVIRONMENT=production` on the backend project.
 - **Option B (Monorepo)**: Deploy `/` using the root [`vercel.json`](vercel.json) and [`api/index.py`](api/index.py) with the same backend environment variables.
 
-_(In production, `/docs` and `/openapi.json` are hidden by default, `DELETE` is universally disabled (`405`), and Vercel proxy headers are auto-detected via `VERCEL=1`.)_
+_(In production, `/docs` and `/openapi.json` are hidden by default, `DELETE` is universally disabled (`405`), Vercel proxy headers are auto-detected via `VERCEL=1`, and Vercel's default serverless function region is U.S., so geo-sensitive sites may prioritize U.S./English versions.)_
 
 ---
 

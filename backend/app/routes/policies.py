@@ -24,6 +24,7 @@ from app.services.extractor import (
     safe_fetch_page,
     extract_policy_content,
     fetch_wayback_snapshot,
+    strip_geo_redirect_url,
     ExtractionError,
 )
 from app.services.normalizer import (
@@ -298,6 +299,19 @@ def _snapshot_matches_normalized(
         normalize_policy_text(stored_text) == normalized_text
         or fold_whitespace(stored_text) == fold_whitespace(normalized_text)
     )
+
+
+def _policy_fetch_url(policy: dict) -> str:
+    """
+    Return the best locale-neutral URL for re-fetching a stored policy.
+    If legacy `canonical_url` was polluted by a geo-IP redirect (e.g. /in-en/ or /privacy/en-US/)
+    while `url` is locale-neutral, prefer `url` so outbound fetching can pin a canonical locale.
+    """
+    raw_url = (policy.get("url") or "").strip()
+    canon_url = (policy.get("canonical_url") or "").strip()
+    if raw_url and canon_url and strip_geo_redirect_url(raw_url, canon_url) == raw_url:
+        return raw_url
+    return canon_url or raw_url
 
 
 async def _get_clean_policy_reports(policy_id: str, latest_id: Optional[str] = None) -> tuple[List[DiffReportResponse], Optional[str]]:
@@ -1256,13 +1270,14 @@ async def check_policy_for_updates(
         provenance = "self"
     else:
         # Fetch page with Tier 1 live scrape + Tier 2 archive fallback
+        fetch_url = _policy_fetch_url(policy)
         try:
-            html, canonical_url, status_code = await safe_fetch_page(policy["canonical_url"])
+            html, canonical_url, status_code = await safe_fetch_page(fetch_url)
             title, extracted_text, warnings = extract_policy_content(html)
         except ExtractionError as exc:
             safe_err = sanitize_error_message(exc, fallback="Extraction failed")
             # Attempt Tier 2 Wayback Machine lookup
-            wb_res = await fetch_wayback_snapshot(policy["canonical_url"])
+            wb_res = await fetch_wayback_snapshot(fetch_url)
             if wb_res:
                 wb_html, wb_url, wb_ts = wb_res
                 try:
@@ -1478,14 +1493,15 @@ async def list_policy_snapshots(
     )
     summaries = []
     for idx, snap in enumerate(unique_snaps, start=1):
-        text_val = snap.get("extracted_text") or ""
+        raw_text_val = snap.get("extracted_text") or ""
+        text_val = normalize_policy_text(raw_text_val)
         summaries.append(
             SnapshotSummaryResponse(
                 id=snap["id"],
                 policy_id=snap["policy_id"],
                 version=idx,
                 checked_at=snap["checked_at"],
-                content_hash=snap["content_hash"],
+                content_hash=compute_content_hash(text_val) if text_val else snap["content_hash"],
                 extractor=snap.get("extractor", "http"),
                 extraction_status=snap.get("extraction_status", "success"),
                 source_status_code=snap.get("source_status_code", 200),
@@ -1509,12 +1525,14 @@ async def get_snapshot(
     if not snap or snap.get("policy_id") != policy_id:
         raise HTTPException(status_code=404, detail="Snapshot not found for this policy")
 
+    raw_snap_text = snap.get("extracted_text")
+    clean_snap_text = normalize_policy_text(raw_snap_text) if isinstance(raw_snap_text, str) else raw_snap_text
     return SnapshotResponse(
         id=snap["id"],
         policy_id=snap["policy_id"],
         checked_at=snap["checked_at"],
-        content_hash=snap["content_hash"],
-        extracted_text=snap.get("extracted_text"),
+        content_hash=compute_content_hash(clean_snap_text) if isinstance(clean_snap_text, str) else snap["content_hash"],
+        extracted_text=clean_snap_text,
         extractor=snap.get("extractor", "http"),
         extraction_status=snap.get("extraction_status", "success"),
         source_status_code=snap.get("source_status_code", 200),
@@ -1557,7 +1575,7 @@ async def reanalyze_policy(
             active_text = live_norm
     else:
         try:
-            html, canonical_url, status_code = await safe_fetch_page(policy["canonical_url"])
+            html, canonical_url, status_code = await safe_fetch_page(_policy_fetch_url(policy))
             title, extracted_text, warnings = extract_policy_content(html)
             live_norm = normalize_policy_text(extracted_text)
             live_hash = compute_content_hash(live_norm)

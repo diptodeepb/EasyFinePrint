@@ -1,6 +1,6 @@
 # EasyFinePrint Terms of Use
 
-**Effective Date:** December 15, 2026  
+**Effective Date:** December 19, 2026  
 **License:** Apache License 2.0
 
 ---
@@ -56,6 +56,7 @@ EasyFinePrint is engineered to decouple factual text changes from interpretation
 - Document versions are verified through SHA-256 cryptographic hashes.
 - Citations identified during clause reviews are anchored strictly to verbatim excerpts of public text.
 - Automated software may produce incomplete or imprecise interpretations, and users remain responsible for verifying original source documents.
+- **Hosting Region & US-First Document Rendering:** The hosted production deployment of EasyFinePrint runs on Vercel infrastructure with its default serverless function region located in the United States. As a result, when an upstream website serves different versions of a policy or legal document based on geographic location or IP address (for example, Google's Privacy Policy or Terms of Service, which include U.S. state privacy law disclosures and country-specific terms), the document fetched, analyzed, and rendered by the Service may be the U.S. (English) version or otherwise prioritized for the U.S. region. To keep historical diffs deterministic and avoid false region-switching changes, the Service also pins canonical U.S./English variants for known geo-sensitive endpoints when no explicit regional URL or locale parameter is provided. Users outside the United States should always check the version applicable to their own country or jurisdiction on the provider's official website.
 
 ---
 

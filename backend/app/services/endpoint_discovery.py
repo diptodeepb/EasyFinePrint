@@ -17,6 +17,7 @@ from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 import httpx
 
+from app.services.extractor import canonical_locale_fetch_url, strip_geo_redirect_url
 from app.services.normalizer import canonicalize_url
 from app.services.url_guard import (
     URLValidationError,
@@ -491,7 +492,7 @@ async def discover_from_active_crawl(
     2. Run Katana (-jc -headless) if installed.
     3. Inspect DOM elements + inline JS + up to 4 JS bundles via LinkFinder regex.
     """
-    fetch_target_task = _ssrf_safe_get(target_url, timeout_sec=3.0)
+    fetch_target_task = _ssrf_safe_get(canonical_locale_fetch_url(target_url), timeout_sec=3.0)
     same_as_origin = target_url.rstrip("/").lower() == origin.rstrip("/").lower()
     fetch_home_task = (
         asyncio.sleep(0, result=None) if same_as_origin else _ssrf_safe_get(origin, timeout_sec=3.0)
@@ -521,7 +522,7 @@ async def discover_from_active_crawl(
         t_status, t_final, t_ct, t_html = target_res
         target_http_status = t_status
         if t_status == 200 and t_html:
-            target_fetched = (t_html, t_final, t_status)
+            target_fetched = (t_html, strip_geo_redirect_url(target_url, t_final), t_status)
             links, scripts = _extract_dom_and_inline_js_links(t_html, t_final, base_host)
             for item in links:
                 if item["url"] not in seen:
