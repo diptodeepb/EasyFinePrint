@@ -62,7 +62,7 @@ export default function PrivacyPolicy() {
             Privacy Policy
           </h1>
           <p className="text-xs sm:text-sm text-[#1c1917] dark:text-zinc-200 flex items-center gap-1.5 flex-wrap">
-            <span>Effective Date: December 15, 2026</span>
+            <span>Effective Date: December 19, 2026</span>
             <span className="text-[#292524] dark:text-zinc-400">&middot;</span>
             <a
               href="https://github.com/diptodeepb/EasyFinePrint/blob/main/LICENSE"

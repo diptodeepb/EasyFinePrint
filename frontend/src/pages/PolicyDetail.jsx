@@ -3,6 +3,8 @@ import { useParams, Link } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   RefreshCw,
   ExternalLink,
   Clock,
@@ -25,6 +27,8 @@ import DiffViewer from '../components/DiffViewer';
 import VersionHistory from '../components/VersionHistory';
 import SnapshotSelect from '../components/SnapshotSelect';
 
+const DIFF_REPORTS_PER_PAGE = 4;
+
 export default function PolicyDetail() {
   const { id } = useParams();
   const [policy, setPolicy] = useState(null);
@@ -34,6 +38,8 @@ export default function PolicyDetail() {
   const [history, setHistory] = useState([]);
   const [activeTab, setActiveTab] = useState('findings');
   const [selectedReportId, setSelectedReportId] = useState(null);
+  const [reportsPage, setReportsPage] = useState(1);
+  const reportsListRef = useRef(null);
   const [selectedSnapshotId, setSelectedSnapshotId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
@@ -98,6 +104,7 @@ export default function PolicyDetail() {
         setHistory(hData);
         setSnapshotsList(snapsData || []);
         setSelectedReportId(null);
+        setReportsPage(1);
         setSelectedSnapshotId(null);
         setSnapshotLoadError('');
         setFullSourceError('');
@@ -213,6 +220,34 @@ export default function PolicyDetail() {
     () => diffReports.find((r) => r.id === selectedReportId) || null,
     [diffReports, selectedReportId],
   );
+
+  // Display latest diff reports first while preserving authentic report_number
+  const orderedDiffReports = useMemo(
+    () =>
+      [...diffReports].sort(
+        (a, b) => (b.report_number ?? 0) - (a.report_number ?? 0),
+      ),
+    [diffReports],
+  );
+  const totalReportPages = Math.max(
+    1,
+    Math.ceil(orderedDiffReports.length / DIFF_REPORTS_PER_PAGE),
+  );
+  const safeReportsPage = Math.min(Math.max(reportsPage, 1), totalReportPages);
+  const reportStartIdx = (safeReportsPage - 1) * DIFF_REPORTS_PER_PAGE;
+  const paginatedDiffReports = orderedDiffReports.slice(
+    reportStartIdx,
+    reportStartIdx + DIFF_REPORTS_PER_PAGE,
+  );
+
+  const handleChangeReportsPage = (nextPage) => {
+    const clamped = Math.min(Math.max(nextPage, 1), totalReportPages);
+    if (clamped === safeReportsPage) return;
+    setReportsPage(clamped);
+    if (typeof window !== 'undefined' && reportsListRef.current) {
+      reportsListRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   const snapshotVersionById = useMemo(() => {
     const map = {};
@@ -1005,8 +1040,8 @@ export default function PolicyDetail() {
               })()}
             </div>
           ) : (
-            <div className="space-y-3">
-              {diffReports.map((report) => {
+            <div ref={reportsListRef} className="space-y-3 scroll-mt-20">
+              {paginatedDiffReports.map((report) => {
                 const rOld = report.old_snapshot_id
                   ? (snapshotCache[report.old_snapshot_id]?.extracted_text ?? null)
                   : null;
@@ -1091,6 +1126,45 @@ export default function PolicyDetail() {
                   </button>
                 );
               })}
+
+              {/* Diff reports pagination (4 per page, latest first) */}
+              {totalReportPages > 1 && (
+                <nav
+                  aria-label="Diff reports pagination"
+                  className="pt-3 mt-1 border-t border-[#d5cbba] dark:border-zinc-700 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs font-mono text-[#5c5549] dark:text-zinc-300"
+                >
+                  <span className="text-[11px] text-[#78716c] dark:text-zinc-400 whitespace-nowrap text-center sm:text-left">
+                    Showing {reportStartIdx + 1}-
+                    {Math.min(reportStartIdx + DIFF_REPORTS_PER_PAGE, orderedDiffReports.length)} of{' '}
+                    {orderedDiffReports.length} reports (newest first)
+                  </span>
+                  <div className="flex items-center gap-1.5 w-full sm:w-auto justify-center shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleChangeReportsPage(safeReportsPage - 1)}
+                      disabled={safeReportsPage === 1}
+                      className="flex-1 sm:flex-none justify-center px-3 py-2 sm:py-1 rounded bg-[#faf5ec] text-[#1c1917] hover:bg-[#e8dfd0] active:bg-[#ded6c6] dark:bg-[#e8dfd0] dark:text-[#1c1917] dark:hover:bg-[#f5eedf] dark:border-black disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 text-[11px] cursor-pointer whitespace-nowrap min-h-[38px] sm:min-h-0 btn-3d-sm"
+                      aria-label="Newer diff reports page"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
+                      <span>Prev</span>
+                    </button>
+                    <span className="px-2.5 py-2 sm:py-1 rounded bg-[#f5eedf] border border-[#1c1917] text-[11px] text-[#1c1917] dark:bg-[#f5eedf] dark:border-black dark:text-[#1c1917] whitespace-nowrap shrink-0 tabular-nums min-h-[38px] sm:min-h-0 flex items-center justify-center">
+                      {safeReportsPage} / {totalReportPages}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleChangeReportsPage(safeReportsPage + 1)}
+                      disabled={safeReportsPage === totalReportPages}
+                      className="flex-1 sm:flex-none justify-center px-3 py-2 sm:py-1 rounded bg-[#faf5ec] text-[#1c1917] hover:bg-[#e8dfd0] active:bg-[#ded6c6] dark:bg-[#e8dfd0] dark:text-[#1c1917] dark:hover:bg-[#f5eedf] dark:border-black disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 text-[11px] cursor-pointer whitespace-nowrap min-h-[38px] sm:min-h-0 btn-3d-sm"
+                      aria-label="Older diff reports page"
+                    >
+                      <span>Next</span>
+                      <ChevronRight className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
+                    </button>
+                  </div>
+                </nav>
+              )}
             </div>
           )}
         </div>

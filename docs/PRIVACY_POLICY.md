@@ -1,6 +1,6 @@
 # EasyFinePrint Privacy Policy
 
-**Effective Date:** December 15, 2026  
+**Effective Date:** December 19, 2026  
 **License:** Apache License 2.0
 
 ---
@@ -33,6 +33,7 @@ When you submit a URL for analysis or change monitoring:
 2. **Normalization and Hashing:** Markup is stripped and whitespace is normalized to calculate a SHA-256 cryptographic hash.
 3. **Snapshot Storage:** The normalized public text, word count, hash, and timestamp are stored as an immutable snapshot to enable sequence diffing when the target agreement updates.
 4. **Public Scope:** All stored documents are public legal agreements already accessible on the open web.
+5. **Hosting Region & Regional Document Versions:** EasyFinePrint's hosted production deployment runs on Vercel with its default serverless function region located in the United States. Because some websites serve different legal text depending on the visitor's region (for example, Google's Privacy Policy and Terms of Service), documents retrieved, stored, and displayed by the Service may reflect or prioritize the U.S. (English) version when a site offers a distinct U.S. variant. Where a user does not specify an explicit regional URL or locale parameter, the Service pins canonical U.S./English endpoints for known geo-sensitive sites to keep historical snapshots and diffs consistent. Users outside the United States should verify the region-specific version directly with the provider.
 
 ---
 

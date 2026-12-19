@@ -15,7 +15,7 @@ import re
 import shutil
 import subprocess
 from typing import Tuple, List, Optional, Any, Set
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse, urlunparse, parse_qsl, urlencode
 import httpx
 from bs4 import BeautifulSoup
 import trafilatura
@@ -53,6 +53,96 @@ STANDARD_BROWSER_HEADERS = {
     "Sec-Fetch-User": "?1",
     "Upgrade-Insecure-Requests": "1",
 }
+
+
+# Regex matching common BCP-47 region/locale path segments injected by Geo-IP redirects
+# (e.g. /en-us/, /in-en/, /en-gb/, /fr-fr/, /en_US/, /us/)
+_RE_LOCALE_SEGMENT = re.compile(
+    r"^(?:[a-z]{2}-[a-z]{2}|[a-z]{2}_[a-z]{2}|us|uk|gb|ca|au|in|eu|de|fr|es|it|jp|br|mx|sg|nz|ie|nl|se|no|dk|fi|pl|pt|ru|kr|cn|tw|hk)$",
+    re.IGNORECASE,
+)
+
+
+def canonical_locale_fetch_url(target_url: str) -> str:
+    """
+    Pin known geo-IP-sensitive policy endpoints to canonical English/US variants
+    for outbound HTTP fetching so local (non-US) and production (US) environments
+    retrieve identical legal documents instead of oscillating between country versions.
+    Explicit locale query params or regional path prefixes chosen by the user are preserved.
+    """
+    if not target_url:
+        return target_url
+    try:
+        parsed = urlparse(target_url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        path = parsed.path or "/"
+        query_pairs = parse_qsl(parsed.query, keep_blank_values=True)
+        query_keys = {k.lower() for k, _ in query_pairs}
+
+        # Google legal pages (policies.google.com/privacy, /terms, etc.) vary by IP country
+        # unless gl/hl are explicitly supplied.
+        if host == "policies.google.com":
+            updated = list(query_pairs)
+            changed = False
+            if "hl" not in query_keys:
+                updated.append(("hl", "en"))
+                changed = True
+            if "gl" not in query_keys:
+                updated.append(("gl", "US"))
+                changed = True
+            if changed:
+                return urlunparse(parsed._replace(query=urlencode(updated)))
+            return target_url
+
+        # Spotify /legal/... geo-redirects to /<country>/legal/... (e.g. /in-en/legal/ vs /us/legal/).
+        if host in ("www.spotify.com", "spotify.com"):
+            if path.lower().startswith("/legal/"):
+                return urlunparse(parsed._replace(path=f"/us{path}"))
+            return target_url
+    except Exception:
+        pass
+    return target_url
+
+
+def strip_geo_redirect_url(original_url: str, final_url: str) -> str:
+    """
+    Keep the original locale-neutral URL as canonical when a redirect only injected
+    a geo-IP locale path segment (e.g. /in-en/, /us/, /en-US/) or locale query params
+    (e.g. ?hl=en&gl=US), so stored canonical_url stays environment-independent.
+    """
+    if not original_url or not final_url or original_url == final_url:
+        return final_url or original_url
+    try:
+        orig_p = urlparse(original_url)
+        final_p = urlparse(final_url)
+        orig_host = (orig_p.hostname or "").lower().rstrip(".").removeprefix("www.")
+        final_host = (final_p.hostname or "").lower().rstrip(".").removeprefix("www.")
+        if orig_host != final_host:
+            return final_url
+
+        orig_segs = [s for s in (orig_p.path or "").split("/") if s]
+        final_segs = [s for s in (final_p.path or "").split("/") if s]
+
+        # Same path segments (possibly differing only by injected locale query params like hl/gl)
+        if [s.lower() for s in orig_segs] == [s.lower() for s in final_segs]:
+            orig_q = dict((k.lower(), v) for k, v in parse_qsl(orig_p.query, keep_blank_values=True))
+            final_q = dict((k.lower(), v) for k, v in parse_qsl(final_p.query, keep_blank_values=True))
+            added_keys = set(final_q.keys()) - set(orig_q.keys())
+            if added_keys and added_keys <= {"hl", "gl", "lang", "locale", "region", "country"}:
+                return original_url
+            return final_url
+
+        # One extra geo-locale segment inserted anywhere in the path (e.g. /legal/x -> /in-en/legal/x or /privacy -> /privacy/en-US)
+        if len(final_segs) == len(orig_segs) + 1:
+            for idx in range(len(final_segs)):
+                if not _RE_LOCALE_SEGMENT.match(final_segs[idx]):
+                    continue
+                stripped = final_segs[:idx] + final_segs[idx + 1 :]
+                if [s.lower() for s in stripped] == [s.lower() for s in orig_segs]:
+                    return original_url
+    except Exception:
+        pass
+    return final_url
 
 
 class ExtractionError(Exception):
@@ -195,7 +285,7 @@ async def safe_fetch_page(
     byte_limit = max_bytes or settings.max_fetch_bytes
     timeout = timeout_sec or settings.fetch_timeout_seconds
 
-    current_url = target_url
+    current_url = canonical_locale_fetch_url(target_url)
     redirect_count = 0
 
     headers = dict(STANDARD_BROWSER_HEADERS)
@@ -260,11 +350,13 @@ async def safe_fetch_page(
                         except Exception:
                             html_text = raw_content.decode("utf-8", errors="replace")
 
-                        return html_text, str(response.url or current_url), status
+                        final_url = str(response.url or current_url)
+                        return html_text, strip_geo_redirect_url(target_url, final_url), status
 
                 except (httpx.TimeoutException, httpx.RequestError) as net_err:
                     logger.info("Direct httpx fetch encountered (%s). Trying browser engine fallback...", net_err)
-                    return await _fetch_via_node_fallback(current_url, byte_limit, int(timeout))
+                    fb_html, fb_final, fb_status = await _fetch_via_node_fallback(current_url, byte_limit, int(timeout))
+                    return fb_html, strip_geo_redirect_url(target_url, fb_final), fb_status
 
     except ExtractionError:
         raise

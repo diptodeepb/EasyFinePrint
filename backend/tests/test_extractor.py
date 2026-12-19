@@ -172,3 +172,96 @@ def test_node_vm_extracts_top_level_var_and_stubs_dom():
     assert "GPS workout telemetry" in res
     assert "regional privacy and acceptable use laws" in res
 
+
+def test_canonical_locale_fetch_url_pins_geo_sensitive_endpoints():
+    """Verify geo-IP sensitive endpoints are pinned to canonical English/US fetch URLs."""
+    from app.services.extractor import canonical_locale_fetch_url
+
+    assert canonical_locale_fetch_url("https://policies.google.com/privacy") == "https://policies.google.com/privacy?hl=en&gl=US"
+    assert canonical_locale_fetch_url("https://policies.google.com/terms") == "https://policies.google.com/terms?hl=en&gl=US"
+    # Preserve explicit user-supplied locale params
+    assert canonical_locale_fetch_url("https://policies.google.com/privacy?gl=IN") == "https://policies.google.com/privacy?gl=IN&hl=en"
+    assert canonical_locale_fetch_url("https://policies.google.com/privacy?hl=fr&gl=FR") == "https://policies.google.com/privacy?hl=fr&gl=FR"
+
+    # Pin neutral Spotify legal URLs to /us/legal/, preserve explicit regional paths
+    assert (
+        canonical_locale_fetch_url("https://www.spotify.com/legal/end-user-agreement/")
+        == "https://www.spotify.com/us/legal/end-user-agreement/"
+    )
+    assert (
+        canonical_locale_fetch_url("https://www.spotify.com/in-en/legal/end-user-agreement/")
+        == "https://www.spotify.com/in-en/legal/end-user-agreement/"
+    )
+
+    # Unrelated URLs remain unchanged
+    assert canonical_locale_fetch_url("https://discord.com/terms") == "https://discord.com/terms"
+
+
+def test_strip_geo_redirect_url_preserves_locale_neutral_canonical():
+    """Verify geo-IP locale redirects do not pollute stored canonical URLs."""
+    from app.services.extractor import strip_geo_redirect_url
+
+    assert (
+        strip_geo_redirect_url(
+            "https://policies.google.com/privacy",
+            "https://policies.google.com/privacy?hl=en&gl=US",
+        )
+        == "https://policies.google.com/privacy"
+    )
+    assert (
+        strip_geo_redirect_url(
+            "https://www.spotify.com/legal/end-user-agreement/",
+            "https://www.spotify.com/in-en/legal/end-user-agreement/",
+        )
+        == "https://www.spotify.com/legal/end-user-agreement/"
+    )
+    assert (
+        strip_geo_redirect_url(
+            "https://www.spotify.com/legal/end-user-agreement/",
+            "https://www.spotify.com/us/legal/end-user-agreement/",
+        )
+        == "https://www.spotify.com/legal/end-user-agreement/"
+    )
+    assert (
+        strip_geo_redirect_url(
+            "https://www.take2games.com/privacy/",
+            "https://www.take2games.com/privacy/en-US/",
+        )
+        == "https://www.take2games.com/privacy/"
+    )
+    # Real content redirects must still be preserved
+    assert (
+        strip_geo_redirect_url(
+            "https://example.com/tos",
+            "https://example.com/terms-of-service",
+        )
+        == "https://example.com/terms-of-service"
+    )
+    assert (
+        strip_geo_redirect_url(
+            "https://example.com/privacy",
+            "https://legal.example.com/privacy",
+        )
+        == "https://legal.example.com/privacy"
+    )
+
+
+def test_policy_fetch_url_recovers_legacy_geo_redirected_canonical():
+    """Verify recheck/reanalyze uses locale-neutral policy.url when legacy canonical_url was geo-redirected."""
+    from app.routes.policies import _policy_fetch_url
+
+    assert _policy_fetch_url({
+        "url": "https://www.spotify.com/legal/end-user-agreement/",
+        "canonical_url": "https://www.spotify.com/in-en/legal/end-user-agreement/",
+    }) == "https://www.spotify.com/legal/end-user-agreement/"
+
+    assert _policy_fetch_url({
+        "url": "https://www.take2games.com/privacy/",
+        "canonical_url": "https://www.take2games.com/privacy/en-US/",
+    }) == "https://www.take2games.com/privacy/"
+
+    assert _policy_fetch_url({
+        "url": "https://example.com/tos",
+        "canonical_url": "https://example.com/terms-of-service",
+    }) == "https://example.com/terms-of-service"
+
